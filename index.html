@@ -560,6 +560,11 @@ html.set-lock,html.set-lock body{overflow:hidden}
 @media (min-width:480px){ .interview fieldset:is([data-interview-group="water"],[data-interview-group="sewer"],[data-interview-group="vent"],[data-interview-group="el"],[data-interview-group="gas"],[data-interview-group="meals"]) .seg{grid-template-columns:repeat(3,minmax(0,1fr))} .interview fieldset[data-interview-group="ph"] .seg{grid-template-columns:repeat(2,minmax(0,1fr))} }
 .brief-panel td{white-space:pre-wrap}
 .brief-panel .hint,.brief-panel .btn{margin-top:10px}
+.eng-audience{min-width:0;margin:0;padding:0;border:0}
+.eng-audience legend{margin-bottom:6px}
+.eng-questions ul{margin:0;padding:0;list-style:none}
+.eng-questions li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px}
+.eng-report{max-width:100%;white-space:normal}
 </style>
 
 <header class="app wrap">
@@ -3527,11 +3532,11 @@ let planMode='equip', selRoom=null, addMode=null, editUid=null, formErr=false, d
 let planMoreStep=null;
 /* ---- вид плана у зрителя (не проект, хранится в браузере): масштаб полей, слои, режим правки на телефоне ---- */
 const VIEW_KEY='trapeznaya:view', ZSTEPS=[0.1,0.25,0.5,0.75,1,1.5,2,3,4];
-const VIEW=(()=>{ const d={zp:1, zo:1, layers:{dims:true, zones:false, pts:true, labels:true}, list:null}; let v=null;
+const VIEW=(()=>{ const d={zp:1, zo:1, layers:{dims:true, zones:false, pts:true, labels:true}, list:null, eng:'full'}; let v=null;
   try{ v=JSON.parse(localStorage.getItem(VIEW_KEY)||'null'); }catch(e){}
   if(!v||typeof v!=='object') return d;
-  return {zp:+v.zp||1, zo:+v.zo||1, layers:Object.assign({}, d.layers, v.layers&&typeof v.layers==='object'?v.layers:{}), list:typeof v.list==='boolean'?v.list:null}; })();
-function saveView(){ try{ localStorage.setItem(VIEW_KEY, JSON.stringify(VIEW)); }catch(e){} }
+  return {...d, zp:+v.zp||1, zo:+v.zo||1, layers:Object.assign({}, d.layers, v.layers&&typeof v.layers==='object'?v.layers:{}), list:typeof v.list==='boolean'?v.list:null}; })();
+function saveView(){ const {eng,...saved}=VIEW; try{ localStorage.setItem(VIEW_KEY, JSON.stringify(saved)); }catch(e){} }
 let scrK=null, planEdit=false, fsField=null, posCache=null;   // scrK — пикселей экрана на единицу плана (1 см) у текущей отрисовки; null — печать
 const layerOn=k=>VIEW.layers[k]!==false;
 const isTouch=()=>{ try{ return matchMedia('(pointer: coarse)').matches; }catch(e){ return false; } };
@@ -5860,6 +5865,25 @@ function gatherHot(){
 function clampPos(u,p){ const n=nicheSnap(curGeom(),u,p); if(n){ p.x=n.x; p.y=n.y; return; } const b=bbox(u.c,p); p.x=Math.min(Math.max(0,p.x),Math.max(0,S.room.w-b.w)); p.y=Math.min(Math.max(0,p.y),Math.max(0,S.room.d-b.h)); }
 
 /* ---------- 6. Инженерия ---------- */
+const ENG_AUDIENCES=[
+  ['full','Все'], ['electric','Электрику'], ['plumbing','Сантехнику'],
+  ['vent','Вентиляции'], ['gas','Газовой службе']
+];
+const ENG_QUESTIONS={
+  water:['plumbing','есть ли подключение'],
+  sewer:['plumbing','есть ли выпуск'],
+  vent:['vent','есть ли канал'],
+  el:['electric','есть ли щит и ввод'],
+  gas:['gas','есть ли подключение']
+};
+function engQuestions(shows){
+  const questions=netsUnknown(S).filter(({key})=>shows(ENG_QUESTIONS[key][0]))
+    .map(({key,label})=>label+': '+ENG_QUESTIONS[key][1]);
+  if(shows('electric')&&resEff(S).A==null) questions.push('Мощность: сколько кВт выделено по договору');
+  return `<section class="panel eng-questions"><h3>Уточнить на объекте</h3>
+    ${questions.length?`<ul>${questions.map(q=>`<li><span>${q}</span><button class="btn tap" type="button" data-go="2">Подключения</button></li>`).join('')}</ul>`:'<p>Всё указано</p>'}
+  </section>`;
+}
 // газ: тепловая мощность и максимальный расход при одновременной работе (ориентировочно)
 function gasPanel(){
   const g=P.items.filter(i=>i.c.gas); if(!g.length) return '';
@@ -5875,6 +5899,7 @@ function gasPanel(){
   </section>`;
 }
 function stepEng(){
+  const shows=(...audiences)=>VIEW.eng==='full'||audiences.includes(VIEW.eng);
   const p=P.power, H=hoodsAll(), Wt=water(P.items), san=sanitary(S,P.items);
   const dishes=S.people*S.meals*(S.dishware||3);
   const elRows=P.items.filter(i=>i.c.kw>0).sort((a,b)=>b.c.kw*b.qty-a.c.kw*a.qty).map(i=>`<tr><td>${esc(i.c.n)}${i.src==='have'?' <span class="tag have">имеется</span>':''}</td><td class="r num">${i.qty}</td><td class="r num">${i.c.ph===3?'380':'220'}</td><td class="r num">${fmt1(i.c.kw*i.qty)}</td></tr>`).join('');
@@ -5882,9 +5907,14 @@ function stepEng(){
   const drCell=i=>{ if(!hasDrain(i.c)) return ''; const pre=(i.src==='have'?'h:':'b:')+i.c.id+':'; return drainVals(P.units.filter(u=>u.key.startsWith(pre))).map(x=>x.w?`<span class="state ${x.w===2?'bad':'warn'}">${x.t}</span>`:x.t).join('; '); };
   const wRows=Wt.pts.map(i=>{ const dc=drCell(i); return `<tr><td>${esc(i.c.n)}${dc?`<span class="drm">слив до выпуска, м: <span class="num">${dc}</span></span>`:''}</td><td class="r num">${i.qty}</td><td class="r">${i.c.cw?'●':''}</td><td class="r">${i.c.hw?'●':''}</td><td class="r">${i.c.dr?'●':''}</td><td class="r num drc">${dc}</td></tr>`; }).join('');
   return `${stepHead('Инженерия', `Сводка для электрика, сантехника и вентиляционщиков. Это исходные данные для задания, итоговые значения определяет проектировщик.`)}
+  <div class="stack">
+    <fieldset class="eng-audience"><legend class="lbl">Для кого</legend>${seg('eng-audience',VIEW.eng,ENG_AUDIENCES)}</fieldset>
+    ${engQuestions(shows)}
+    <div><button class="btn primary tap eng-report" id="eng-report" type="button">Задание этому специалисту</button></div>
+  </div>
   ${meters()}
   <div class="stack">
-  <section class="panel"><h3>Электроснабжение</h3>
+  ${shows('electric')?`<section class="panel"><h3>Электроснабжение</h3>
     <div class="kv"><span>Установленная мощность</span><span class="num">${fmt1(p.inst)} кВт</span><span>Электроприёмников</span><span class="num">${p.n}</span>
     <span>Коэффициент спроса</span><span class="num">${p.k.toLocaleString('ru-RU')}</span><span><b>Расчётная нагрузка</b></span><span class="num"><b>${fmt1(p.demand)} кВт</b></span>
     <span>Расчётный ток, ${resEff(S).ph===3?'380 В, на фазу':'220 В'}${resEff(S).B!=null?' (после увеличения)':''}</span><span class="num">${fmt0(p.amps)} А</span>
@@ -5894,23 +5924,23 @@ function stepEng(){
     ${resEff(S).A!=null&&p.demand-resEff(S).A>0.05?`<span>Нужно увеличить на</span><span class="num">${fmt1(p.demand-resEff(S).A)} кВт</span>`:''}</div>
     ${resEff(S).ph===3?`<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Распределение установленной мощности по фазам</div>${p.ph.map((v,i)=>`<div class="phase"><span class="num">L${i+1}</span><div class="bar"><i style="width:${v/maxPh*100}%;background:var(--steel)"></i></div><span class="num" style="text-align:right">${fmt1(v)} кВт</span></div>`).join('')}</div>`:''}
     <div class="tbl-wrap" style="margin-top:14px"><table><thead><tr><th>Оборудование</th><th class="r">Шт</th><th class="r">В</th><th class="r">кВт</th></tr></thead><tbody>${elRows}</tbody></table></div>
-  </section>
-  ${gasPanel()}
-  <section class="panel"><h3>Вода и канализация</h3>
+  </section>`:''}
+  ${shows('gas')?gasPanel():''}
+  ${shows('plumbing')?`<section class="panel"><h3>Вода и канализация</h3>
     <div class="kv"><span>Подводок холодной воды</span><span class="num">${Wt.cw}</span><span>Подводок горячей воды</span><span class="num">${Wt.hw}</span><span>Выпусков в канализацию</span><span class="num">${Wt.dr}</span>
     <span>Условных блюд в сутки</span><span class="num">${fmt0(dishes)}</span><span>Расход воды в сутки, всего</span><span class="num">${fmt1(dishes*S.norms.waterTotal/1000)} м³</span><span>в том числе горячей</span><span class="num">${fmt1(dishes*S.norms.waterHot/1000)} м³</span></div>
     <p class="hint" style="margin-top:10px">Трапы в полу нужны у пароконвектомата${countRole(P.items,'kettle')?', пищеварочного котла':''} и в моечной зоне.</p>
     ${normWarns().waterHot?`<div style="margin-top:10px">${notesHtml([{t:'warn', m:normWarns().waterHot, set:'n-wh'}])}</div>`:''}
     <div class="tbl-wrap" style="margin-top:12px"><table class="wtab"><thead><tr><th>Точка</th><th class="r">Шт</th><th class="r">ХВ</th><th class="r">ГВ</th><th class="r">Слив</th><th class="r drc">Слив до выпуска, м</th></tr></thead><tbody>${wRows}</tbody></table></div>
     <p class="hint" style="margin-top:8px">Слив считается вдоль стен до ближайшего выпуска в том же помещении, через дверной проём он не проходит; до трапа в полу — по прямой. Предел — ${fmtM(swMax(S))}, меняется в <button type="button" class="linkish" data-set="n-swmax">«Настройках расчёта»</button>.</p>
-  </section>
-  <section class="panel"><h3>Вентиляция</h3>
+  </section>`:''}
+  ${shows('vent')?`<section class="panel"><h3>Вентиляция</h3>
     <div class="kv"><span>Новых зонтов</span><span class="num">${H.list.length}</span><span>Длина новых зонтов</span><span class="num">${fmt1(H.len)} м</span>
     ${H.coveredN?`<span>Под существующим зонтом</span><span class="num">${H.coveredN} ед.</span>`:''}
     <span><b>Местная вытяжка</b></span><span class="num"><b>${fmt0(H.exhaust)} м³/ч</b></span><span>Приток для компенсации (≈90 %)</span><span class="num">${fmt0(H.exhaust*0.9)} м³/ч</span></div>
     ${normWarns().hoodOver?`<div style="margin-top:10px">${notesHtml([{t:'warn', m:normWarns().hoodOver, set:'n-o'}])}</div>`:''}
     <p class="hint" style="margin-top:10px">Скорость воздуха в проёме зонта ${fmt1(S.norms.hoodV)} м/с, свес ${fmt0(S.norms.hoodOver*1000)} мм за габарит оборудования. Приток меньше вытяжки, чтобы запахи не шли в трапезный зал.</p>
-  </section>
+  </section>`:''}
   <section class="panel"><h3>${S.norms.strict?'Санитарные требования':'Гигиена и здравый смысл'}</h3>
     <ul class="checklist">${san.map(c=>`<li><span class="mk ${c.ok===null?'man':c.ok?'ok':(S.norms.strict?'bad':'man')}" aria-label="${c.ok===null?'проверить вручную':c.ok?'есть':(S.norms.strict?'не выполнено':'рекомендуется')}">${c.ok===null?'?':c.ok?'✓':'!'}</span><span>${c.m}${!c.ok&&c.ok!==null&&!S.norms.strict?' <span class="muted">— рекомендуется</span>':''}</span></li>`).join('')}</ul>
     <p class="hint" style="margin-top:12px;font-size:13px">${S.norms.strict?'Строгий режим: по смыслу СанПиН 2.3/2.4.4282-26 «Санитарно-эпидемиологические требования к организации общественного питания населения». Номера пунктов сверяйте с действующим текстом.':'Трапезная — домашняя кухня на большую семью, поэтому здесь советы, а не требования. Требования общепита включаются в <button type="button" class="linkish" data-set="n-strict">«Настройках расчёта»</button>.'}</p>
@@ -5963,7 +5993,22 @@ function stepCost(){
   </section></div>${pager()}`;
 }
 async function copyText(t,okMsg){ try{ await navigator.clipboard.writeText(t); toast(okMsg); }catch(e){ const io=document.getElementById('io'); io.value=t; io.focus(); io.select(); toast('Текст выделен в поле — скопируйте вручную'); } }
-bind[6]=()=>{ bindFit(); };
+bind[6]=()=>{
+  bindFit();
+  segBind(main,(id,value)=>{
+    if(id!=='eng-audience'||VIEW.eng===value) return;
+    VIEW.eng=value;
+    render();
+    main.querySelector('[data-seg="eng-audience"] [aria-pressed="true"]').focus({preventScroll:true});
+  });
+  document.getElementById('eng-report').addEventListener('click',()=>{
+    const report=reportState();
+    report.preset=VIEW.eng;
+    report.sections=presetSections(report.preset);
+    touch();
+    openReport();
+  });
+};
 bind[7]=()=>{
   document.getElementById('extra-add').addEventListener('click',()=>{ S.extras=[...extraRows(S),{id:uid('x'),name:'',qty:1,price:0}]; touch(); render(); });
   main.querySelectorAll('[data-extra-name]').forEach(i=>i.addEventListener('change',()=>{ const r=extraRows(S)[+i.dataset.extraName]; if(r){ r.name=i.value; touch(); render(); } }));
