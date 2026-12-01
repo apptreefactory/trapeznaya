@@ -11,6 +11,7 @@
   }
 
   function click(selector) {
+    if (selector.startsWith('#steps') && visible(el('#nav-open')) && !el('nav.steps').classList.contains('open')) el('#nav-open').click();
     const button = el(selector);
     assert(visible(button), 'Не видна кнопка ' + selector);
     button.click();
