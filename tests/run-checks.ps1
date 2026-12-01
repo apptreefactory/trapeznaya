@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-$expectedCount = 8
+$expectedCount = 12
 $root = Split-Path -Parent $PSScriptRoot
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -7,7 +7,7 @@ $checks = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'checks.js'), $utf8)
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 
 function Invoke-PageChecks {
-    param([string]$Page, [string]$Mode, [string]$Project = '', [string]$ProjectError = '')
+    param([string]$Page, [string]$Mode, [int]$Width, [string]$Project = '', [string]$ProjectError = '')
 
     $dir = Join-Path $tempRoot ('trapeznaya-checks-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $dir
@@ -17,17 +17,19 @@ function Invoke-PageChecks {
         if ($bodyEnd -lt 0) { throw "В $Page не найден закрывающий тег body." }
         $projectBase64 = [Convert]::ToBase64String($utf8.GetBytes($Project))
         $errorBase64 = [Convert]::ToBase64String($utf8.GetBytes($ProjectError))
-        $script = "<script>window.__CHECK_MODE='$Mode'; window.__CHECK_PROJECT='$projectBase64'; window.__CHECK_PROJECT_ERROR='$errorBase64';" +
+        $script = "<script>window.__CHECK_MODE='$Mode'; window.__CHECK_WIDTH=$Width; window.__CHECK_PROJECT='$projectBase64'; window.__CHECK_PROJECT_ERROR='$errorBase64';" +
                   [Environment]::NewLine + $checks + [Environment]::NewLine + '</script>'
         $pagePath = Join-Path $dir 'check.html'
         [IO.File]::WriteAllText($pagePath, $html.Insert($bodyEnd, $script), $utf8)
 
         $uri = [uri]::new($pagePath).AbsoluteUri
+        # Edge в этом окружении даёт область просмотра на 34 px уже ширины окна.
+        $edgeWidth = $Width + 34
         foreach ($noSandbox in @($false, $true)) {
             $profile = Join-Path $dir ('profile-' + [int]$noSandbox)
             $edgeArgs = @(
                 '--headless=new', '--disable-gpu', ('--user-data-dir="{0}"' -f $profile),
-                '--virtual-time-budget=30000', '--dump-dom', '--no-first-run',
+                '--virtual-time-budget=30000', '--dump-dom', '--no-first-run', "--window-size=$edgeWidth,900",
                 '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync',
                 '--host-resolver-rules="MAP * ~NOTFOUND"'
             )
@@ -77,9 +79,16 @@ function Invoke-PageChecks {
 }
 
 try {
-    $current = Invoke-PageChecks -Page 'index.html' -Mode 'current'
-    $previous = Invoke-PageChecks -Page 'v\2\index.html' -Mode 'v2' -Project $current.project -ProjectError $current.compatibilityError
-    $results = @($current.results + $previous.results | Sort-Object id)
+    $current = Invoke-PageChecks -Page 'index.html' -Mode 'current' -Width 1440
+    $previous = Invoke-PageChecks -Page 'v\2\index.html' -Mode 'v2' -Width 1440 -Project $current.project -ProjectError $current.compatibilityError
+    $narrow = Invoke-PageChecks -Page 'index.html' -Mode 'narrow' -Width 700
+    $overflow = foreach ($width in 700, 1140, 1440, 1920) {
+        $run = Invoke-PageChecks -Page 'index.html' -Mode 'overflow' -Width $width
+        $run.results
+    }
+    $overflowFailures = @($overflow | Where-Object { $_.passed -ne $true })
+    $overflowResult = [pscustomobject]@{ id = 11; name = $overflow[0].name; passed = $overflowFailures.Count -eq 0; note = $overflowFailures.note -join ' | ' }
+    $results = @($current.results + $previous.results + $narrow.results + $overflowResult | Sort-Object id)
     foreach ($test in $results) {
         $label = if ($test.passed -eq $true) { 'ПРОШЛО' } else { 'ПРОВАЛ' }
         $note = if ($test.note) { " — $($test.note)" } else { '' }

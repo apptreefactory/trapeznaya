@@ -53,6 +53,20 @@
     return parsed.data;
   }
 
+  function visible(element) {
+    return element && element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible';
+  }
+
+  function assertWidth() {
+    assert(window.innerWidth === window.__CHECK_WIDTH,
+      'Ожидалась ширина ' + window.__CHECK_WIDTH + ' px, получено ' + window.innerWidth + ' px');
+  }
+
+  async function openExample() {
+    click('[data-pa="example"]');
+    await waitFor(() => S.pid && S.name === 'Пример — трапезная воскресной школы' && !el('#pj-screen'), 'Пример не открылся');
+  }
+
   async function run() {
     localStorage.clear();
     if (window.__CHECK_MODE === 'v2') {
@@ -76,6 +90,62 @@
       return next;
     };
 
+    if (window.__CHECK_MODE === 'narrow') {
+      await test(10, 'Меню на узком экране', async () => {
+        assertWidth();
+        await openExample();
+        const button = el('#nav-open'), panel = el('#nav-panel'), backdrop = el('#nav-back');
+        const checkMenu = open => {
+          assert(visible(panel) === open && visible(backdrop) === open, 'Неверная видимость меню или подложки');
+          assert(button.getAttribute('aria-expanded') === String(open), 'Неверное значение aria-expanded');
+          if (open) {
+            assert([...panel.querySelectorAll('#steps [data-step]')].filter(visible).length === 9, 'В меню видны не все 9 шагов');
+            assert(document.activeElement === el('#steps [aria-current="page"]'), 'Фокус не на текущем шаге');
+          }
+        };
+        checkMenu(false);
+        assert([button, el('#undo'), el('#redo')].every(visible), 'Не видны кнопки меню или истории');
+        button.click();
+        checkMenu(true);
+        click('#steps [data-step="2"]');
+        checkMenu(false);
+        assert(step === 2 && el('#nav-cur').textContent.includes('Подключения'), 'Строка не показывает выбранный шаг');
+        button.click();
+        checkMenu(true);
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+        checkMenu(false);
+        assert(document.activeElement === button, 'После Escape фокус не вернулся к кнопке меню');
+        button.click();
+        checkMenu(true);
+        backdrop.click();
+        checkMenu(false);
+        assert(document.activeElement === button, 'После клика по подложке фокус не вернулся к кнопке меню');
+        button.click();
+        checkMenu(true);
+        button.click();
+        checkMenu(false);
+        window.scrollBy(0, el('nav.steps').getBoundingClientRect().top);
+        const bottom = navBottom();
+        assert(bottom > 0 && bottom < 120, 'Неверное место над содержимым: ' + bottom + ' px');
+      });
+      return {results};
+    }
+
+    if (window.__CHECK_MODE === 'overflow') {
+      await test(11, 'Нет прокрутки вбок', async () => {
+        assertWidth();
+        await openExample();
+        const page = document.documentElement;
+        const overflow = [];
+        for (const [i, name] of STEP_NAMES.entries()) {
+          go(i);
+          if (page.scrollWidth > page.clientWidth) overflow.push(name + ' (' + page.scrollWidth + ' > ' + page.clientWidth + ' px)');
+        }
+        assert(!overflow.length, window.innerWidth + ' px, шаги: ' + overflow.join(', '));
+      });
+      return {results};
+    }
+
     await test(1, 'Пример без ошибок', async () => {
       click('[data-pa="example"]');
       await waitFor(() => S.pid && S.name === 'Пример — трапезная воскресной школы' && !el('#pj-screen'), 'Пример не открылся');
@@ -86,6 +156,34 @@
       const warn = issues.reduce((total, issue) => total + issue.warn, 0);
       const details = issues.flatMap(issue => issue.list.map(item => item.m)).join(' | ');
       assert(bad === 0 && warn === 0, 'Ошибок ' + bad + ', предупреждений ' + warn + '. ' + details);
+    });
+
+    await test(9, 'Боковая панель на широком экране', () => {
+      assertWidth();
+      assert(!el('#step-prev') && !el('#step-next'), 'Остались стрелки шагов');
+      const nav = el('nav.steps'), rect = nav.getBoundingClientRect();
+      assert(getComputedStyle(nav).position === 'fixed' && rect.width === 248 && Math.abs(rect.bottom - window.innerHeight) <= 1,
+        'Панель не закреплена, шире или уже 248 px либо не доходит до низа окна');
+      const steps = [...nav.querySelectorAll('#steps [data-step]')];
+      assert(steps.length === 9, 'В панели не 9 шагов');
+      for (const control of [...steps, ...['#save-state', '#undo', '#redo', '#set-open', '#rep-open'].map(el)]) {
+        assert(visible(control), 'Не виден элемент панели ' + (control?.id || control?.textContent || ''));
+        const bounds = control.getBoundingClientRect();
+        assert(bounds.left >= rect.left && bounds.right <= rect.right, 'Элемент выходит за границы панели: ' + (control.id || control.textContent));
+      }
+      assert(!visible(el('.nav-bar')), 'Видна строка меню');
+      assert(Math.abs(main.getBoundingClientRect().right - document.documentElement.clientWidth) <= 1, 'Содержимое не доходит до правого края');
+      assert(navBottom() === 0, 'Панель занимает место над содержимым');
+    });
+
+    await test(12, 'План и место сверху', () => {
+      assertWidth();
+      assert(S.name === 'Пример — трапезная воскресной школы', 'Пример не открылся');
+      click('#steps [data-step="5"]');
+      assert(step === 5 && el('#pbox')?.getBoundingClientRect().width <= 1200, 'Поля плана нет или оно шире 1200 px');
+      click('[data-z="fit"]');
+      assert(VZ('plan') > 0.1, 'План сжат до минимального масштаба');
+      assert(el('svg#plan')?.getBoundingClientRect().bottom <= window.innerHeight + 2, 'План выходит за нижний край окна');
     });
 
     await test(2, 'Электроснабжение на шаге Подключения', async () => {
