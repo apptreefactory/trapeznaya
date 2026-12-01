@@ -254,10 +254,18 @@ textarea{font:12px/1.4 var(--f-mono);min-height:90px;resize:vertical}
 .irow .qty{font:500 13px var(--f-mono);color:var(--ink-2)}
 .irow.pale .nmt,.irow.pale .why,.irow.pale .meta,.irow.pale .muted{opacity:.55}.irow.pale .nmt{text-decoration:line-through;text-decoration-color:var(--ink-2)}
 @media (max-width:699px){ .irow.sel-row .btns{grid-column:1/-1;justify-content:flex-start} }
-.edits-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 10px;margin:0 0 12px;border-radius:var(--r);background:var(--steel-soft);font-size:14px}
+.select-edits{padding:8px 10px;margin:0 0 12px;border-radius:var(--r);background:var(--steel-soft);font-size:14px;overflow-wrap:anywhere}
+.edits-bar,.edit-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.edit-actions{margin-top:6px}
+.edit-list{padding-left:20px;margin:8px 0 0}
+.edit-list li+li{margin-top:10px}
+.select-edits .warn{color:var(--warn)}
 .add-row{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .add-row input{max-width:420px}
-.add-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.add-pick{max-height:320px;overflow-y:auto;padding:8px;border:1px solid var(--rule);border-radius:var(--r)}
+.add-pick button{display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:4px}
+.add-pick .add-meta{font:12px var(--f-mono);color:var(--ink-2)}
+@media (max-width:399px){ .select-panel .irow .nm{overflow-wrap:anywhere} .select-panel .irow .btns{grid-column:1/-1;justify-content:flex-start} }
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
 .stepper button{border:0;background:var(--paper);color:var(--ink);width:32px;height:32px;font:500 17px var(--f-body);cursor:pointer}
 .stepper span{min-width:30px;text-align:center;font:500 14px var(--f-mono)}
@@ -3603,11 +3611,11 @@ function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.
 // история изменений: до 10 шагов назад и вперёд
 const HIST_MAX=10; let undoStack=[], redoStack=[], lastSnap=null, lastPush=0;
 function snap(){ return JSON.stringify(S,(k,v)=>k==='cur'||k==='updatedAt'?undefined:v); }
-function touch(){ S.example=false; commit(); }
-function commit(){
+function touch(separate=false){ S.example=false; commit(separate); }
+function commit(separate=false){
   const now=snap();
   if(lastSnap!==null && now!==lastSnap){
-    if(Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=Date.now(); }
+    if(separate===true || Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=separate===true?0:Date.now(); }
     else lastPush=Date.now();
   }
   lastSnap=now; save(); updUndo(); }
@@ -5463,17 +5471,77 @@ bind[3]=()=>{
 function roomsOfItem(it){ if(!P.roomOf) return ''; const ids=[...new Set(P.units.filter(u=>(u.c.base||u.c.id)===(it.c.base||it.c.id)&&u.src===it.src).map(u=>P.roomOf[u.key]))];
   if(!ids.length) return it.c.mount==='table'?'на стол':''; return ids.map(id=>'в «'+roomName(S,id)+'»').join(', '); }
 /* ---------- 4. Подбор ---------- */
-let confirmEditsReset=false, confirmQtyReview=false, addQuery='';
+let confirmEditsReset=null, confirmQtyReview=false, addQuery='';
 function variantsOf(role){ const v=CAT.filter(c=>c.role===role&&!c.heatOnly).sort((a,b)=>a.cap-b.cap||a.kw-b.kw); return v.length>1?v:null; }
 function variantLabel(c){ return CAP_ROLES.includes(c.role) ? `${fmt0(c.cap)} л · ${fmt1(c.kw)} кВт` : `${c.n.replace(/^Машина посудомоечная /,'').replace(/^Шкаф /,'')} · ${fmt1(c.kw)} кВт`; }
 function heatOf(c){ const hc=heatChoice(S).find(x=>x.c.id===c.id); return hc?hc.h:null; }
-function selRow(it){
+function userEdits(){
+  const E=S.edits, edits=[], stale=new Map((P.stale||[]).map(x=>[x.id,x]));
+  for(const [id,d] of Object.entries(E.delta)){
+    const name=CATI[id]?.n||id, base=P.base.get(id)?.qty||0, old=stale.get(id);
+    const qty=Math.max(0,base+d.d);
+    const text=old?`${name}: прежний расчёт ${old.baseAt}, сейчас ${old.now}, у вас ${qty}`:`${name}: расчёт ${base}, у вас ${qty}`;
+    edits.push({kind:'delta',id,name,text,stale:old});
+  }
+  for(const [id,off] of Object.entries(E.off)){
+    const name=CATI[id]?.n||id, base=P.base.get(id)?.qty??off?.baseAt??0;
+    edits.push({kind:'off',id,name,text:`${name}: убрана, расчёт ${base}`});
+  }
+  const have=Object.keys(E.pref).length?haveList(S):[];
+  for(const [role,id] of Object.entries(E.pref)){
+    const c=CATI[id], name=ROLE_INFO[role]?.label||c?.n||role;
+    const pref={...E.pref}; delete pref[role];
+    const s={...S,edits:{...E,pref}};
+    const base=baseBuy(s,have,P.legacy).buy;
+    const modelRows=P.legacy?base:[...targetBases(base,baseBuy(s,[]).buy,have,s).values()];
+    const models=modelRows.filter(b=>b.c.role===role);
+    const qty=models.reduce((n,b)=>n+b.qty,0), selected=c?.n||id;
+    const replaced=models.length && (models.length!==1 || models[0].c.id!==id);
+    const text=replaced?`${name}: вместо ${models.map(b=>'«'+b.c.n+'»').join(', ')} выбрано «${selected}»`:`${name}: выбрано «${selected}»`;
+    edits.push({kind:'pref',id:role,name,text,qty});
+  }
+  for(const id of Object.keys(E.skipHave)){
+    const name=S.existing.find(e=>e.uid===id)?.n||id;
+    edits.push({kind:'skipHave',id,name,text:`Имеющееся оборудование «${name}» не учитывается`});
+  }
+  return edits.sort((a,b)=>Number(!!b.stale)-Number(!!a.stale));
+}
+function userEditsHtml(edits){
+  if(!edits.length) return '';
+  const n=edits.length;
+  return `<section class="select-edits" aria-labelledby="select-edits-title">
+    <div class="edits-bar"><strong id="select-edits-title">Ваши правки: ${n}</strong>
+      ${confirmEditsReset===S?`<span>Вернуть расчёт во всех ${n} позициях?</span>
+        <button class="btn small danger tap" type="button" id="edits-reset-yes">Вернуть</button>
+        <button class="btn small tap" type="button" id="edits-reset-no">Отмена</button>`
+        :'<button class="btn small tap" type="button" id="edits-reset">Вернуть всё</button>'}</div>
+    <ul class="edit-list">${edits.map(edit=>`<li${edit.stale?' class="warn"':''}>${esc(edit.text)}
+      <div class="edit-actions">${edit.stale?`<button class="btn small tap" type="button" data-stale-keep="${esc(edit.id)}">Оставить мою</button>`:''}
+        <button class="btn small tap" type="button" data-edit-revert="${edit.kind}" data-edit-id="${esc(edit.id)}">${edit.stale?'Принять расчёт':'Вернуть расчёт'}</button></div></li>`).join('')}</ul>
+  </section>`;
+}
+function selectAddOptions(query){
+  const normalize=text=>text.toLowerCase().replace(/ё/g,'е');
+  const q=normalize(query.trim());
+  return ZORDER.map(z=>{
+    const items=CAT.filter(c=>c.z===z&&normalize(c.n).includes(q));
+    if(!items.length) return '';
+    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div>${items.map(c=>{
+      const size=[c.w,c.d,c.h].map(x=>Math.round(x*1000)).join('×');
+      return `<button class="btn tap" type="button" data-add-cat="${c.id}"><span>${esc(c.n)}</span><span class="add-meta">${size} мм${c.kw?' · '+c.kw.toLocaleString('ru-RU')+' кВт':''}${c.gkw?' · '+c.gkw.toLocaleString('ru-RU')+' кВт (газ)':''}</span></button>`;
+    }).join('')}`;
+  }).join('')||'<p class="hint" role="status">Ничего не нашлось</p>';
+}
+function selRow(it, preferences){
   const c=it.c, E=S.edits, pale=it.pale, isHave=it.src==='have', h=!isHave&&!pale?heatOf(c):null;
   const why=(it.why||[]).join('; ');
   const tags=[];
   if(!pale){ const n=P.units.filter(u=>(u.c.base||u.c.id)===c.id&&u.src===it.src&&(S.unitEdits||{})[u.key]&&((S.unitEdits[u.key].w!=null)||(S.unitEdits[u.key].d!=null))).length; if(n) tags.push(`свой размер: ${n} шт.`); }
-  if(it.edit){ tags.push(it.edit.added?'добавлено вами':`изменено вами: ${it.edit.d>0?'+':''}${it.edit.d}`); }
-  if(!isHave && !pale && E.pref[c.role]===c.id) tags.push(`исполнение выбрано вами: ${CAP_ROLES.includes(c.role)?fmt0(c.cap)+' л':variantLabel(c).split(' · ')[0]}`);
+  const delta=!isHave&&!pale&&E.delta[c.id], pref=!isHave&&!pale&&E.pref[c.role]===c.id;
+  if(delta||pref){
+    const base=delta?(delta.baseAt??P.base.get(c.id)?.qty??0):(preferences.get(c.role)?.qty??0);
+    tags.push('изменено вами', `расчёт: ${base} шт`);
+  }
   if(pale==='off') tags.push('убрано вами'); if(pale==='skip') tags.push('не используется');
   const edited = !!(it.edit || (!isHave && E.pref[c.role]===c.id));
   const vs = !isHave && !pale && !h ? variantsOf(c.role) : null;
@@ -5502,27 +5570,22 @@ function demandOnlyRows(s,p){
 function stepSelect(){
   if(P.unknown) return `${stepHead('Подбор оборудования','Версия ручных количеств неизвестна. Данные сохранены; предварительный расчёт не включает эти правки.')} ${notesHtml(P.notes)} ${pager()}`;
   const byZ={}, push=(z,x)=>(byZ[z]=byZ[z]||[]).push(x);
+  const edits=userEdits(), preferences=new Map(edits.filter(e=>e.kind==='pref').map(e=>[e.id,e]));
   P.items.forEach(it=>push(it.c.z, it));
   // Сохраняем управление общей потребностью, даже если закупка закрыта наличием.
   demandOnlyRows(S,P).forEach(b=>push(b.c.z,b));
   (P.removed||[]).forEach(r=>push(r.c.z, {c:r.c, qty:r.qty, why:r.why, src:'buy', pale:'off'}));
   (P.skipped||[]).forEach(h=>push(h.c.z, {c:h.c, qty:h.qty, src:'have', uid:h.uid, pale:'skip'}));
   const list=ZORDER.filter(z=>byZ[z]).map(z=>{ const rows=byZ[z].slice().sort((a,b)=>(!!a.pale)-(!!b.pale));
-    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div><div class="rows">${rows.map(selRow).join('')}</div>`; }).join('');
-  const q=addQuery.trim().toLowerCase();
-  const addOpts=ZORDER.map(z=>{ const cs=CAT.filter(c=>c.z===z && (!q || c.n.toLowerCase().includes(q))); return cs.length?`<optgroup label="${ZONES[z]}">${cs.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join('')}</optgroup>`:''; }).join('');
+    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div><div class="rows">${rows.map(it=>selRow(it,preferences)).join('')}</div>`; }).join('');
   const ins=insertItems();
   const insHtml=ins.length?`<div class="zone-h"><span class="sw" style="background:var(--ink-2)"></span>Столы-вставки по плану</div><div class="rows">${ins.map(it=>`<div class="irow"><div class="nm">${esc(it.c.n)} <span class="muted">· заполняет угол или промежуток в линии${it.c.gap>=0.001?` · зазор ${Math.round(it.c.gap*1000)} мм`:''}</span></div><div class="meta"><span>${Math.round(it.c.w*1000)}×${Math.round(it.c.d*1000)}×870</span></div><div class="btns"><span class="tag buy">купить × ${it.qty}</span></div></div>`).join('')}</div>`:'';
-  const n=editCount(S), stale=P.stale||[];
   const heatTransition=P.legacy?`<div class="confirm-box neutral"><p>Сейчас действуют прежние правила. При переходе значения правок будут применены к общей потребности. Проверьте изменения закупки:</p>${P.review.length?`<ul>${P.review.map(x=>`<li>${esc(x.name)}: ${x.before} → ${x.after} шт.</li>`).join('')}</ul>`:'<p>Количество к закупке сейчас не изменится.</p>'}${confirmQtyReview?`<p>Подтвердите переход: пересчитаются смета и мощность. Сохранённые значения ручных правок останутся, но их смысл изменится.</p><button class="btn primary tap" type="button" id="qty-confirm-total">Подтвердить переход</button><button class="btn tap" type="button" id="qty-cancel-total">Отмена</button>`:`<button class="btn tap" type="button" id="qty-use-total">Пересмотреть и перейти</button>`}</div>`:'';
-  const staleHtml=stale.length?`<ul class="notes" style="margin:0 0 12px">${stale.map(x=>`<li class="warn">${esc(shortName(x.c))}: правка «${x.d>0?'+':''}${x.d}» сделана, когда приложение ставило ${x.baseAt}; сейчас ставит ${x.now} — итог ${Math.max(0,x.now+x.d)}.
-      <div class="btns" style="margin-top:6px"><button class="btn small tap" type="button" data-stale-keep="${x.id}">Оставить</button><button class="btn small tap" type="button" data-stale-drop="${x.id}">Убрать правку</button></div></li>`).join('')}</ul>`:'';
-  const editsBar=n?`<div class="edits-bar"><span>Ваших правок: <b>${n}</b></span>${confirmEditsReset?`<span class="muted">Все правки будут сняты, подбор вернётся к расчёту.</span><button class="btn small danger tap" type="button" id="edits-reset-yes">Сбросить</button><button class="btn small tap" type="button" id="edits-reset-no">Отмена</button>`:`<button class="btn small tap" type="button" id="edits-reset">Сбросить все правки</button>`}</div>`:'';
   return `${stepHead('Подбор оборудования', `Набор на ${S.people} ${plural(S.people,'человека','человек','человек')} за трапезой под выбранное тепловое оборудование, с учётом того, что уже есть. Под каждой позицией — почему она в наборе. ${P.legacy?'Старые правки количества относятся к закупке; пересмотрите их перед переходом к общей потребности.':'Количество означает общую потребность, включая имеющееся; в закупку попадает остаток.'} ${P.legacy?'Количество на строке — закупка.':'Ручное количество холодильника, морозильника или водонагревателя фиксирует потребность в выбранном исполнении; другие исполнения этой роли остаются только как имеющееся.'} Количество и исполнение можно править: правки хранятся отдельно и накладываются на свежий расчёт, если поменяется число людей или помещения.`)}
-  ${meters()}${notesHtml(P.notes.map(n=>n.step!=null&&n.step!==4&&n.go==null?{...n, go:n.step}:n))}
-  <section class="panel">${heatTransition}${editsBar}${staleHtml}${list}${insHtml}
-    <div class="add-row"><input type="search" id="add-q" placeholder="Найти позицию по названию" aria-label="Поиск позиции для добавления" value="${esc(addQuery)}">
-      <div class="add-pick"><select id="add-cat" aria-label="Добавить позицию">${addOpts||'<option value="">Ничего не нашлось</option>'}</select><button class="btn tap" type="button" id="add-go" ${addOpts?'':'disabled'}>Добавить</button></div></div>
+  ${userEditsHtml(edits)}${meters()}${notesHtml(P.notes.map(n=>n.step!=null&&n.step!==4&&n.go==null?{...n, go:n.step}:n))}
+  <section class="panel select-panel">${heatTransition}${list}${insHtml}
+    <div class="add-row"><input type="search" id="add-q" placeholder="Найти позицию" aria-label="Найти позицию" value="${esc(addQuery)}">
+      <div class="add-pick" id="add-cat">${selectAddOptions(addQuery)}</div></div>
   </section>
   <p class="hint" style="margin-top:12px;max-width:72ch">Как считается занятость пола: площадь, которую напольное оборудование занимает своими габаритами, делится на площадь кухни. Остальное место уходит на проходы и рабочие зоны, поэтому оборудование обычно занимает не больше ${fmt0(S.norms.kArea*100)} % пола — это ориентир из практики проектирования пищеблоков, его можно поменять в <button type="button" class="linkish" data-set="n-ka">«Настройках расчёта»</button>. Точную проверку проходов делает план.</p>
   ${pager()}`;
@@ -5545,21 +5608,62 @@ bind[4]=()=>{
   if(P.unknown) return;
   const E=S.edits;
   const qt=document.getElementById('qty-use-total'); qt&&qt.addEventListener('click',()=>{confirmQtyReview=true;render();});
-  const qc=document.getElementById('qty-confirm-total'); qc&&qc.addEventListener('click',()=>{ if(E!==S.edits||(S.edits.qtySemantics!=null&&!['total-v1','purchase-v1'].includes(S.edits.qtySemantics))||(S.edits.qtyMigration!=null&&!['auto-v1','reviewed-v1'].includes(S.edits.qtyMigration))) return; E.qtySemantics='total-v1'; E.qtyMigration='reviewed-v1'; confirmQtyReview=false; touch(); render(); toast('Перешли к общей потребности'); });
+  const qc=document.getElementById('qty-confirm-total'); qc&&qc.addEventListener('click',()=>{ if(E!==S.edits||(S.edits.qtySemantics!=null&&!['total-v1','purchase-v1'].includes(S.edits.qtySemantics))||(S.edits.qtyMigration!=null&&!['auto-v1','reviewed-v1'].includes(S.edits.qtyMigration))) return; E.qtySemantics='total-v1'; E.qtyMigration='reviewed-v1'; confirmQtyReview=false; touch(true); render(); toast('Перешли к общей потребности'); });
   const qx=document.getElementById('qty-cancel-total'); qx&&qx.addEventListener('click',()=>{confirmQtyReview=false;render();});
-  main.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{ const r=editStep(b.dataset.q, +b.dataset.d); touch(); render(); if(r==='off') toast('Убрано вами — строка осталась бледной, её можно вернуть'); }));
-  main.querySelectorAll('[data-revert]').forEach(b=>b.addEventListener('click',()=>{ revertEdit(b.dataset.revert); touch(); render(); toast('Вернули как было по расчёту'); }));
-  main.querySelectorAll('[data-skip]').forEach(b=>b.addEventListener('click',()=>{ E.skipHave[b.dataset.skip]=true; touch(); render(); toast('Имеющееся не используется — подбор докупит недостающее'); }));
+  main.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{ const r=editStep(b.dataset.q, +b.dataset.d); touch(true); render(); if(r==='off') toast('Убрано вами — строка осталась бледной, её можно вернуть'); }));
+  main.querySelectorAll('[data-revert]').forEach(b=>b.addEventListener('click',()=>{ revertEdit(b.dataset.revert); touch(true); render(); toast('Вернули как было по расчёту'); }));
+  main.querySelectorAll('[data-skip]').forEach(b=>b.addEventListener('click',()=>{ E.skipHave[b.dataset.skip]=true; touch(true); render(); toast('Имеющееся не используется — подбор докупит недостающее'); }));
   main.querySelectorAll('[data-var]').forEach(sel=>sel.addEventListener('change',()=>{ const role=sel.dataset.var, from=sel.dataset.from, to=sel.value;
-    E.pref[role]=to; if(E.delta[from] && from!==to){ E.delta[to]=E.delta[from]; delete E.delta[from]; } touch(); render(); }));
-  main.querySelectorAll('[data-heatv]').forEach(sel=>sel.addEventListener('change',()=>{ S.heat[sel.dataset.heatv].v=sel.value; if(typeof fixGasHeat==='function') fixGasHeat(); touch(); render(); toast('Исполнение изменено и на шаге «Исходные»'); }));
-  main.querySelectorAll('[data-stale-keep]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.staleKeep, d=E.delta[id]; if(d){ const bb=P.base.get(id); d.baseAt=bb?bb.qty:0; } touch(); render(); }));
-  main.querySelectorAll('[data-stale-drop]').forEach(b=>b.addEventListener('click',()=>{ delete E.delta[b.dataset.staleDrop]; touch(); render(); }));
-  const rs=document.getElementById('edits-reset'); rs&&rs.addEventListener('click',()=>{ confirmEditsReset=true; render(); });
-  const ry=document.getElementById('edits-reset-yes'); ry&&ry.addEventListener('click',()=>{ confirmEditsReset=false; S.edits={qtySemantics:'total-v1',delta:{}, off:{}, pref:{}, skipHave:{}}; touch(); render(); toast('Все правки сняты'); });
-  const rn=document.getElementById('edits-reset-no'); rn&&rn.addEventListener('click',()=>{ confirmEditsReset=false; render(); });
-  const aq=document.getElementById('add-q'); aq.addEventListener('input',()=>{ addQuery=aq.value; const pos=aq.selectionStart; render(); const a2=document.getElementById('add-q'); a2.focus(); a2.setSelectionRange(pos,pos); });
-  document.getElementById('add-go').addEventListener('click',()=>{ const id=document.getElementById('add-cat').value; if(!id) return; const h=heatOf(CATI[id]); if(h){ const st=S.heat[h.k]; st.q=Math.min(4,(st.q==null?1:st.q)+1); } else editStep(id, +1); addQuery=''; touch(); render(); toast('Добавлено к общей потребности'); });
+    E.pref[role]=to; if(E.delta[from] && from!==to){ E.delta[to]=E.delta[from]; delete E.delta[from]; } touch(true); render(); }));
+  main.querySelectorAll('[data-heatv]').forEach(sel=>sel.addEventListener('change',()=>{ S.heat[sel.dataset.heatv].v=sel.value; if(typeof fixGasHeat==='function') fixGasHeat(); touch(true); render(); toast('Исполнение изменено и на шаге «Исходные»'); }));
+  main.querySelectorAll('[data-edit-revert]').forEach(b=>b.addEventListener('click',()=>{
+    delete E[b.dataset.editRevert][b.dataset.editId];
+    touch(true); render(); toast('Вернули расчёт');
+  }));
+  main.querySelectorAll('[data-stale-keep]').forEach(b=>b.addEventListener('click',()=>{
+    const stale=P.stale.find(x=>x.id===b.dataset.staleKeep);
+    E.delta[stale.id].baseAt=stale.now;
+    touch(true); render();
+  }));
+  document.getElementById('edits-reset')?.addEventListener('click',()=>{
+    confirmEditsReset=S; render(); document.getElementById('edits-reset-yes')?.focus({preventScroll:true});
+  });
+  document.getElementById('edits-reset-no')?.addEventListener('click',()=>{
+    confirmEditsReset=null; render(); document.getElementById('edits-reset')?.focus({preventScroll:true});
+  });
+  document.getElementById('edits-reset-yes')?.addEventListener('click',()=>{
+    confirmEditsReset=null;
+    for(const {kind,id} of userEdits()) delete E[kind][id];
+    touch(true); render(); toast('Все правки сняты');
+  });
+  const aq=document.getElementById('add-q'), picker=document.getElementById('add-cat');
+  aq.addEventListener('input',()=>{
+    addQuery=aq.value; picker.innerHTML=selectAddOptions(addQuery); picker.scrollTop=0;
+  });
+  picker.addEventListener('click',ev=>{
+    const button=ev.target.closest('[data-add-cat]');
+    if(!button) return;
+    const id=button.dataset.addCat, h=heatOf(CATI[id]);
+    if(h){ const st=S.heat[h.k]; st.q=Math.min(4,(st.q==null?1:st.q)+1); }
+    else editStep(id, +1);
+    addQuery=''; touch(true); render(); toast('Добавлено к общей потребности');
+    document.getElementById('add-q').focus({preventScroll:true});
+  });
+  aq.addEventListener('keydown',ev=>{
+    const buttons=picker.querySelectorAll('[data-add-cat]');
+    if(!buttons.length || !['ArrowDown','ArrowUp','Enter'].includes(ev.key)) return;
+    ev.preventDefault();
+    if(ev.key==='Enter'){ if(aq.value.trim()) buttons[0].click(); }
+    else buttons[ev.key==='ArrowDown'?0:buttons.length-1].focus();
+  });
+  picker.addEventListener('keydown',ev=>{
+    if(ev.key!=='ArrowDown'&&ev.key!=='ArrowUp') return;
+    const buttons=[...picker.querySelectorAll('[data-add-cat]')], i=buttons.indexOf(ev.target);
+    if(i<0) return;
+    ev.preventDefault();
+    if(ev.key==='ArrowUp') (buttons[i-1]||aq).focus();
+    else buttons[i+1]?.focus();
+  });
 };
 
 /* ---------- 5. План ---------- */
