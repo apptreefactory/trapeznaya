@@ -3649,8 +3649,8 @@ function touch(separate=false){ S.example=false; commit(separate); }
 function commit(separate=false){
   const now=snap();
   if(lastSnap!==null && now!==lastSnap){
-    if(separate===true || Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=separate===true?0:Date.now(); }
     if(S.pid){ copyChanges++; copyChangedAt=new Date().toISOString(); }
+    if(separate===true || Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=separate===true?0:Date.now(); }
     else lastPush=Date.now();
   }
   lastSnap=now; save(); updUndo(); }
