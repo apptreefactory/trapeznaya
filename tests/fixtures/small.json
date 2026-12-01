@@ -1,0 +1,160 @@
+{
+ "app": "kuhnya-trapeznoy",
+ "format": 1,
+ "savedAt": "2026-12-01T15:09:54.665Z",
+ "project": {
+  "v": 2,
+  "example": false,
+  "name": "Эталон — малая кухня",
+  "pid": "pmx4u2g68vtymte",
+  "createdAt": "2026-12-01T15:09:54.656Z",
+  "updatedAt": "2026-12-01T15:09:54.657Z",
+  "variantOf": null,
+  "brief": null,
+  "people": 20,
+  "meals": 2,
+  "heat": {
+   "combi": {
+    "on": true,
+    "v": "4",
+    "q": 1,
+    "fuel": "el"
+   },
+   "plate": {
+    "on": true,
+    "v": "4",
+    "q": 1,
+    "fuel": "el"
+   },
+   "kettle": {
+    "on": false,
+    "v": "60",
+    "q": 1,
+    "fuel": "el"
+   },
+   "pan": {
+    "on": false,
+    "v": "40",
+    "q": 1,
+    "fuel": "el"
+   },
+   "rice": {
+    "on": false,
+    "v": "5",
+    "q": 1,
+    "fuel": "el"
+   },
+   "boiler": {
+    "on": true,
+    "v": "10",
+    "q": 1,
+    "fuel": "el"
+   },
+   "crepe": {
+    "on": false,
+    "v": "1",
+    "q": 1,
+    "fuel": "el"
+   }
+  },
+  "coldOn": true,
+  "dishware": 3,
+  "feats": {
+   "fish": false,
+   "meat": false
+  },
+  "rooms": [
+   {
+    "id": "r1",
+    "name": "Кухня",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "d": 4,
+    "roles": [
+     "store",
+     "prep",
+     "hot",
+     "serve",
+     "wash"
+    ],
+    "openings": [],
+    "points": []
+   }
+  ],
+  "cur": "r1",
+  "unitRoom": {},
+  "links": [],
+  "res": {
+   "kw": null,
+   "ph": 3,
+   "max": null,
+   "phMax": 3,
+   "fit": false
+  },
+  "gas": {
+   "on": false,
+   "src": "main"
+  },
+  "report": {
+   "meta": {
+    "parish": "",
+    "address": "",
+    "author": "",
+    "contact": "",
+    "note": "",
+    "revision": "",
+    "date": ""
+   },
+   "preset": "full",
+   "sections": {},
+   "mono": false
+  },
+  "existing": [],
+  "manual": null,
+  "edits": {
+   "qtySemantics": "total-v1",
+   "delta": {},
+   "off": {},
+   "pref": {},
+   "skipHave": {}
+  },
+  "prices": {},
+  "hoodPrice": 38000,
+  "montage": 10,
+  "norms": {
+   "work": 0.9,
+   "passage": 1.2,
+   "hoodV": 0.3,
+   "hoodOver": 0.15,
+   "waterTotal": 12,
+   "waterHot": 4,
+   "kArea": 0.35,
+   "cos": 0.95,
+   "gasHose": 2,
+   "align": true,
+   "strict": false,
+   "elPanelDepth": 0.8,
+   "elPanelWidth": 0.6,
+   "elPanelLowH": 0.95,
+   "elWaterDist": 1,
+   "sewerMax": 5,
+   "snap": 0.05,
+   "vat": 22
+  },
+  "layout": {},
+  "inserts": [],
+  "layoutManual": false,
+  "layoutSig": "",
+  "planDims": "all",
+  "utilities": "existing",
+  "nets": {
+   "water": "unk",
+   "sewer": "unk",
+   "vent": "unk",
+   "el": "unk",
+   "gas": "unk"
+  },
+  "layoutRoom": {}
+ }
+}

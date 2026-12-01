@@ -1,0 +1,32 @@
+{
+ "app": "kuhnya-trapeznoy",
+ "format": 1,
+ "savedAt": "2026-12-01T15:09:54.683Z",
+ "project": {
+  "v": 1,
+  "name": "Эталон — проект версии 1",
+  "people": 36,
+  "meals": 1,
+  "room": {
+   "w": 7,
+   "d": 5,
+   "doorX": 1,
+   "doorW": 0.9
+  },
+  "res": {
+   "kw": 24,
+   "ph": 3
+  },
+  "existing": [
+   {
+    "uid": "e1",
+    "qty": 1,
+    "custom": {
+     "n": "Рабочий стол",
+     "w": 1200,
+     "d": 600
+    }
+   }
+  ]
+ }
+}
