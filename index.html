@@ -256,10 +256,18 @@ textarea{font:12px/1.4 var(--f-mono);min-height:90px;resize:vertical}
 .irow .qty{font:500 13px var(--f-mono);color:var(--ink-2)}
 .irow.pale .nmt,.irow.pale .why,.irow.pale .meta,.irow.pale .muted{opacity:.55}.irow.pale .nmt{text-decoration:line-through;text-decoration-color:var(--ink-2)}
 @media (max-width:699px){ .irow.sel-row .btns{grid-column:1/-1;justify-content:flex-start} }
-.edits-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 10px;margin:0 0 12px;border-radius:var(--r);background:var(--steel-soft);font-size:14px}
+.select-edits{padding:8px 10px;margin:0 0 12px;border-radius:var(--r);background:var(--steel-soft);font-size:14px;overflow-wrap:anywhere}
+.edits-bar,.edit-actions{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.edit-actions{margin-top:6px}
+.edit-list{padding-left:20px;margin:8px 0 0}
+.edit-list li+li{margin-top:10px}
+.select-edits .warn{color:var(--warn)}
 .add-row{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .add-row input{max-width:420px}
-.add-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.add-pick{max-height:320px;overflow-y:auto;padding:8px;border:1px solid var(--rule);border-radius:var(--r)}
+.add-pick button{display:flex;width:100%;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:4px}
+.add-pick .add-meta{font:12px var(--f-mono);color:var(--ink-2)}
+@media (max-width:399px){ .select-panel .irow .nm{overflow-wrap:anywhere} .select-panel .irow .btns{grid-column:1/-1;justify-content:flex-start} }
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
 .stepper button{border:0;background:var(--paper);color:var(--ink);width:32px;height:32px;font:500 17px var(--f-body);cursor:pointer}
 .stepper span{min-width:30px;text-align:center;font:500 14px var(--f-mono)}
@@ -3474,13 +3482,17 @@ const STORE=(()=>{
       try { return await navigator.locks.request('trapeznaya:storage', {mode:'exclusive'}, fn); }
       catch(e){ return {ok:false,error:'other'}; }
     },
-    async save(id, data, summary, expected, valid){
+    async save(id, data, summary, expected, valid, copyChanges=0){
+      requestPersistentStorage();
       return st.locked(()=>{
         if(valid && !valid()) return {ok:false,error:'cancelled'};
         let written;
         try { if(localStorage.getItem(PK+id)!==expected) return {ok:false,error:'conflict'};
-          const txt=typeof data==='string'?data:JSON.stringify(data); localStorage.setItem(PK+id,txt); written=txt;
-          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), row=Object.assign({},i>=0?ix[i]:{},summary||{},{id});
+          const txt=typeof data==='string'?data:JSON.stringify(data);
+          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), previous=ix[i], row={...previous,...summary,id};
+          row.copyChanges=(previous?.copyChanges||0)+copyChanges;
+          row.copyChangedAt=row.copyChangedAt||previous?.updatedAt||row.createdAt;
+          localStorage.setItem(PK+id,txt); written=txt;
           if(i>=0) ix[i]=row; else ix.push(row); localStorage.setItem(IX,JSON.stringify(ix));
           return {ok:true,written};
         } catch(e){ return {ok:false,error:isQuota(e)?'quota':'other',written}; }
@@ -3510,6 +3522,28 @@ const STORE=(()=>{
   };
   return st;
 })();
+const COPY_DAY=24*60*60*1000, STORAGE_LIMIT=10000000;
+const copyLaterKey=id=>'trapeznaya:copy-later:'+id;
+let persistRequested=false, persistentStorage=null;
+async function requestPersistentStorage(){
+  try{
+    if(persistRequested || !navigator.userActivation?.hasBeenActive) return;
+    persistRequested=true;
+    const storage=navigator.storage;
+    if(typeof storage?.persist==='function') persistentStorage=await storage.persist();
+  }catch(e){}
+  updatePersistenceStatus();
+}
+function storageUsed(){
+  try{
+    let chars=0;
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(key?.startsWith('trapeznaya')) chars+=key.length+(localStorage.getItem(key)||'').length;
+    }
+    return chars*2;
+  }catch(e){ return null; }
+}
 function newPid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
 function ensureIds(o, id){ o.pid=o.pid||id||newPid(); const now=new Date().toISOString(); o.createdAt=o.createdAt||now; o.variantOf=o.variantOf||null; return o; }
 function projectSummary(){ let kw=null, total=null; try{ if(P&&P.power) kw=Math.round(P.power.demand*10)/10; }catch(e){} try{ if(P) total=Math.round(costCalc().total); }catch(e){}
@@ -3582,18 +3616,24 @@ function migrate(o){
 let savedRaw=S.pid?STORE.raw(S.pid):null;
 let saveInfo={ok:true, at:null, err:null};
 let saveQueue=Promise.resolve(), savePending=0, projectEpoch=0, transitionIntent=0;
+let copyChanges=0, savedCopyChanges=0, copyChangedAt=null;
 function save(){
   if(!S||!S.pid) return Promise.resolve(true);
   const state=S, epoch=projectEpoch, id=S.pid, data=JSON.parse(JSON.stringify(S)), snapshot=snap();
   data.updatedAt=new Date().toISOString();
-  const summary={...projectSummary(),updatedAt:data.updatedAt};
+  const summary={...projectSummary(),updatedAt:data.updatedAt}, changes=copyChanges;
+  if(copyChangedAt) summary.copyChangedAt=copyChangedAt;
   savePending++; saveInfo={...saveInfo,ok:false,err:'pending'}; if(typeof updSaveState==='function') updSaveState();
   const task=saveQueue.then(async()=>{
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
-    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id);
+    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id,changes-savedCopyChanges);
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
     if(r.written!==undefined) savedRaw=r.written;
-    if(r.ok) { S.updatedAt=data.updatedAt; STORE.setLast(id); }
+    if(r.ok) {
+      savedCopyChanges=changes;
+      if(copyChangedAt===summary.copyChangedAt) copyChangedAt=null;
+      S.updatedAt=data.updatedAt; STORE.setLast(id);
+    }
     // Более свежие изменения или другая запланированная запись ещё не сохранены.
     const current=snap()===snapshot;
     const complete=r.ok&&current&&savePending===1;
@@ -3610,15 +3650,17 @@ function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.
 // история изменений: до 10 шагов назад и вперёд
 const HIST_MAX=10; let undoStack=[], redoStack=[], lastSnap=null, lastPush=0;
 function snap(){ return JSON.stringify(S,(k,v)=>k==='cur'||k==='updatedAt'?undefined:v); }
-function touch(){ S.example=false; commit(); }
-function commit(){
+function touch(separate=false){ S.example=false; commit(separate); }
+function commit(separate=false){
   const now=snap();
   if(lastSnap!==null && now!==lastSnap){
-    if(Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=Date.now(); }
+    if(S.pid){ copyChanges++; copyChangedAt=new Date().toISOString(); }
+    if(separate===true || Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=separate===true?0:Date.now(); }
     else lastPush=Date.now();
   }
   lastSnap=now; save(); updUndo(); }
 function restoreSnap(t){ const cur=S.cur, o=JSON.parse(t); S=prepare(o); if(S.rooms.some(r=>r.id===cur)) S.cur=cur; lastSnap=snap(); lastPush=0;
+  if(S.pid) copyChangedAt=new Date().toISOString();
   sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmReset=false; confirmRoomDel=false; rpOpen=rpOpen&&step===1&&S.rooms.some(r=>r.id===cur); confirmArrange=false; heatRecOpen=false; heatRecErr=false; save(); render(); updUndo(); }
 function doUndo(){ if(!undoStack.length) return; redoStack.push(snap()); if(redoStack.length>HIST_MAX) redoStack.shift(); restoreSnap(undoStack.pop()); toast('Действие отменено'); }
 function doRedo(){ if(!redoStack.length) return; undoStack.push(snap()); if(undoStack.length>HIST_MAX) undoStack.shift(); restoreSnap(redoStack.pop()); toast('Действие повторено'); }
@@ -5501,17 +5543,77 @@ bind[3]=()=>{
 function roomsOfItem(it){ if(!P.roomOf) return ''; const ids=[...new Set(P.units.filter(u=>(u.c.base||u.c.id)===(it.c.base||it.c.id)&&u.src===it.src).map(u=>P.roomOf[u.key]))];
   if(!ids.length) return it.c.mount==='table'?'на стол':''; return ids.map(id=>'в «'+roomName(S,id)+'»').join(', '); }
 /* ---------- 4. Подбор ---------- */
-let confirmEditsReset=false, confirmQtyReview=false, addQuery='';
+let confirmEditsReset=null, confirmQtyReview=false, addQuery='';
 function variantsOf(role){ const v=CAT.filter(c=>c.role===role&&!c.heatOnly).sort((a,b)=>a.cap-b.cap||a.kw-b.kw); return v.length>1?v:null; }
 function variantLabel(c){ return CAP_ROLES.includes(c.role) ? `${fmt0(c.cap)} л · ${fmt1(c.kw)} кВт` : `${c.n.replace(/^Машина посудомоечная /,'').replace(/^Шкаф /,'')} · ${fmt1(c.kw)} кВт`; }
 function heatOf(c){ const hc=heatChoice(S).find(x=>x.c.id===c.id); return hc?hc.h:null; }
-function selRow(it){
+function userEdits(){
+  const E=S.edits, edits=[], stale=new Map((P.stale||[]).map(x=>[x.id,x]));
+  for(const [id,d] of Object.entries(E.delta)){
+    const name=CATI[id]?.n||id, base=P.base.get(id)?.qty||0, old=stale.get(id);
+    const qty=Math.max(0,base+d.d);
+    const text=old?`${name}: прежний расчёт ${old.baseAt}, сейчас ${old.now}, у вас ${qty}`:`${name}: расчёт ${base}, у вас ${qty}`;
+    edits.push({kind:'delta',id,name,text,stale:old});
+  }
+  for(const [id,off] of Object.entries(E.off)){
+    const name=CATI[id]?.n||id, base=P.base.get(id)?.qty??off?.baseAt??0;
+    edits.push({kind:'off',id,name,text:`${name}: убрана, расчёт ${base}`});
+  }
+  const have=Object.keys(E.pref).length?haveList(S):[];
+  for(const [role,id] of Object.entries(E.pref)){
+    const c=CATI[id], name=ROLE_INFO[role]?.label||c?.n||role;
+    const pref={...E.pref}; delete pref[role];
+    const s={...S,edits:{...E,pref}};
+    const base=baseBuy(s,have,P.legacy).buy;
+    const modelRows=P.legacy?base:[...targetBases(base,baseBuy(s,[]).buy,have,s).values()];
+    const models=modelRows.filter(b=>b.c.role===role);
+    const qty=models.reduce((n,b)=>n+b.qty,0), selected=c?.n||id;
+    const replaced=models.length && (models.length!==1 || models[0].c.id!==id);
+    const text=replaced?`${name}: вместо ${models.map(b=>'«'+b.c.n+'»').join(', ')} выбрано «${selected}»`:`${name}: выбрано «${selected}»`;
+    edits.push({kind:'pref',id:role,name,text,qty});
+  }
+  for(const id of Object.keys(E.skipHave)){
+    const name=S.existing.find(e=>e.uid===id)?.n||id;
+    edits.push({kind:'skipHave',id,name,text:`Имеющееся оборудование «${name}» не учитывается`});
+  }
+  return edits.sort((a,b)=>Number(!!b.stale)-Number(!!a.stale));
+}
+function userEditsHtml(edits){
+  if(!edits.length) return '';
+  const n=edits.length;
+  return `<section class="select-edits" aria-labelledby="select-edits-title">
+    <div class="edits-bar"><strong id="select-edits-title">Ваши правки: ${n}</strong>
+      ${confirmEditsReset===S?`<span>Вернуть расчёт во всех ${n} позициях?</span>
+        <button class="btn small danger tap" type="button" id="edits-reset-yes">Вернуть</button>
+        <button class="btn small tap" type="button" id="edits-reset-no">Отмена</button>`
+        :'<button class="btn small tap" type="button" id="edits-reset">Вернуть всё</button>'}</div>
+    <ul class="edit-list">${edits.map(edit=>`<li${edit.stale?' class="warn"':''}>${esc(edit.text)}
+      <div class="edit-actions">${edit.stale?`<button class="btn small tap" type="button" data-stale-keep="${esc(edit.id)}">Оставить мою</button>`:''}
+        <button class="btn small tap" type="button" data-edit-revert="${edit.kind}" data-edit-id="${esc(edit.id)}">${edit.stale?'Принять расчёт':'Вернуть расчёт'}</button></div></li>`).join('')}</ul>
+  </section>`;
+}
+function selectAddOptions(query){
+  const normalize=text=>text.toLowerCase().replace(/ё/g,'е');
+  const q=normalize(query.trim());
+  return ZORDER.map(z=>{
+    const items=CAT.filter(c=>c.z===z&&normalize(c.n).includes(q));
+    if(!items.length) return '';
+    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div>${items.map(c=>{
+      const size=[c.w,c.d,c.h].map(x=>Math.round(x*1000)).join('×');
+      return `<button class="btn tap" type="button" data-add-cat="${c.id}"><span>${esc(c.n)}</span><span class="add-meta">${size} мм${c.kw?' · '+c.kw.toLocaleString('ru-RU')+' кВт':''}${c.gkw?' · '+c.gkw.toLocaleString('ru-RU')+' кВт (газ)':''}</span></button>`;
+    }).join('')}`;
+  }).join('')||'<p class="hint" role="status">Ничего не нашлось</p>';
+}
+function selRow(it, preferences){
   const c=it.c, E=S.edits, pale=it.pale, isHave=it.src==='have', h=!isHave&&!pale?heatOf(c):null;
   const why=(it.why||[]).join('; ');
   const tags=[];
   if(!pale){ const n=P.units.filter(u=>(u.c.base||u.c.id)===c.id&&u.src===it.src&&(S.unitEdits||{})[u.key]&&((S.unitEdits[u.key].w!=null)||(S.unitEdits[u.key].d!=null))).length; if(n) tags.push(`свой размер: ${n} шт.`); }
-  if(it.edit){ tags.push(it.edit.added?'добавлено вами':`изменено вами: ${it.edit.d>0?'+':''}${it.edit.d}`); }
-  if(!isHave && !pale && E.pref[c.role]===c.id) tags.push(`исполнение выбрано вами: ${CAP_ROLES.includes(c.role)?fmt0(c.cap)+' л':variantLabel(c).split(' · ')[0]}`);
+  const delta=!isHave&&!pale&&E.delta[c.id], pref=!isHave&&!pale&&E.pref[c.role]===c.id;
+  if(delta||pref){
+    const base=delta?(delta.baseAt??P.base.get(c.id)?.qty??0):(preferences.get(c.role)?.qty??0);
+    tags.push('изменено вами', `расчёт: ${base} шт`);
+  }
   if(pale==='off') tags.push('убрано вами'); if(pale==='skip') tags.push('не используется');
   const edited = !!(it.edit || (!isHave && E.pref[c.role]===c.id));
   const vs = !isHave && !pale && !h ? variantsOf(c.role) : null;
@@ -5540,27 +5642,22 @@ function demandOnlyRows(s,p){
 function stepSelect(){
   if(P.unknown) return `${stepHead('Подбор оборудования','Версия ручных количеств неизвестна. Данные сохранены; предварительный расчёт не включает эти правки.')} ${notesHtml(P.notes)} ${pager()}`;
   const byZ={}, push=(z,x)=>(byZ[z]=byZ[z]||[]).push(x);
+  const edits=userEdits(), preferences=new Map(edits.filter(e=>e.kind==='pref').map(e=>[e.id,e]));
   P.items.forEach(it=>push(it.c.z, it));
   // Сохраняем управление общей потребностью, даже если закупка закрыта наличием.
   demandOnlyRows(S,P).forEach(b=>push(b.c.z,b));
   (P.removed||[]).forEach(r=>push(r.c.z, {c:r.c, qty:r.qty, why:r.why, src:'buy', pale:'off'}));
   (P.skipped||[]).forEach(h=>push(h.c.z, {c:h.c, qty:h.qty, src:'have', uid:h.uid, pale:'skip'}));
   const list=ZORDER.filter(z=>byZ[z]).map(z=>{ const rows=byZ[z].slice().sort((a,b)=>(!!a.pale)-(!!b.pale));
-    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div><div class="rows">${rows.map(selRow).join('')}</div>`; }).join('');
-  const q=addQuery.trim().toLowerCase();
-  const addOpts=ZORDER.map(z=>{ const cs=CAT.filter(c=>c.z===z && (!q || c.n.toLowerCase().includes(q))); return cs.length?`<optgroup label="${ZONES[z]}">${cs.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join('')}</optgroup>`:''; }).join('');
+    return `<div class="zone-h"><span class="sw" style="background:var(--z-${z})"></span>${ZONES[z]}</div><div class="rows">${rows.map(it=>selRow(it,preferences)).join('')}</div>`; }).join('');
   const ins=insertItems();
   const insHtml=ins.length?`<div class="zone-h"><span class="sw" style="background:var(--ink-2)"></span>Столы-вставки по плану</div><div class="rows">${ins.map(it=>`<div class="irow"><div class="nm">${esc(it.c.n)} <span class="muted">· заполняет угол или промежуток в линии${it.c.gap>=0.001?` · зазор ${Math.round(it.c.gap*1000)} мм`:''}</span></div><div class="meta"><span>${Math.round(it.c.w*1000)}×${Math.round(it.c.d*1000)}×870</span></div><div class="btns"><span class="tag buy">купить × ${it.qty}</span></div></div>`).join('')}</div>`:'';
-  const n=editCount(S), stale=P.stale||[];
   const heatTransition=P.legacy?`<div class="confirm-box neutral"><p>Сейчас действуют прежние правила. При переходе значения правок будут применены к общей потребности. Проверьте изменения закупки:</p>${P.review.length?`<ul>${P.review.map(x=>`<li>${esc(x.name)}: ${x.before} → ${x.after} шт.</li>`).join('')}</ul>`:'<p>Количество к закупке сейчас не изменится.</p>'}${confirmQtyReview?`<p>Подтвердите переход: пересчитаются смета и мощность. Сохранённые значения ручных правок останутся, но их смысл изменится.</p><button class="btn primary tap" type="button" id="qty-confirm-total">Подтвердить переход</button><button class="btn tap" type="button" id="qty-cancel-total">Отмена</button>`:`<button class="btn tap" type="button" id="qty-use-total">Пересмотреть и перейти</button>`}</div>`:'';
-  const staleHtml=stale.length?`<ul class="notes" style="margin:0 0 12px">${stale.map(x=>`<li class="warn">${esc(shortName(x.c))}: правка «${x.d>0?'+':''}${x.d}» сделана, когда приложение ставило ${x.baseAt}; сейчас ставит ${x.now} — итог ${Math.max(0,x.now+x.d)}.
-      <div class="btns" style="margin-top:6px"><button class="btn small tap" type="button" data-stale-keep="${x.id}">Оставить</button><button class="btn small tap" type="button" data-stale-drop="${x.id}">Убрать правку</button></div></li>`).join('')}</ul>`:'';
-  const editsBar=n?`<div class="edits-bar"><span>Ваших правок: <b>${n}</b></span>${confirmEditsReset?`<span class="muted">Все правки будут сняты, подбор вернётся к расчёту.</span><button class="btn small danger tap" type="button" id="edits-reset-yes">Сбросить</button><button class="btn small tap" type="button" id="edits-reset-no">Отмена</button>`:`<button class="btn small tap" type="button" id="edits-reset">Сбросить все правки</button>`}</div>`:'';
   return `${stepHead('Подбор оборудования', `Набор на ${S.people} ${plural(S.people,'человека','человек','человек')} за трапезой под выбранное тепловое оборудование, с учётом того, что уже есть. Под каждой позицией — почему она в наборе. ${P.legacy?'Старые правки количества относятся к закупке; пересмотрите их перед переходом к общей потребности.':'Количество означает общую потребность, включая имеющееся; в закупку попадает остаток.'} ${P.legacy?'Количество на строке — закупка.':'Ручное количество холодильника, морозильника или водонагревателя фиксирует потребность в выбранном исполнении; другие исполнения этой роли остаются только как имеющееся.'} Количество и исполнение можно править: правки хранятся отдельно и накладываются на свежий расчёт, если поменяется число людей или помещения.`)}
-  ${meters()}${notesHtml(P.notes.map(n=>n.step!=null&&n.step!==4&&n.go==null?{...n, go:n.step}:n))}
-  <section class="panel">${heatTransition}${editsBar}${staleHtml}${list}${insHtml}
-    <div class="add-row"><input type="search" id="add-q" placeholder="Найти позицию по названию" aria-label="Поиск позиции для добавления" value="${esc(addQuery)}">
-      <div class="add-pick"><select id="add-cat" aria-label="Добавить позицию">${addOpts||'<option value="">Ничего не нашлось</option>'}</select><button class="btn tap" type="button" id="add-go" ${addOpts?'':'disabled'}>Добавить</button></div></div>
+  ${userEditsHtml(edits)}${meters()}${notesHtml(P.notes.map(n=>n.step!=null&&n.step!==4&&n.go==null?{...n, go:n.step}:n))}
+  <section class="panel select-panel">${heatTransition}${list}${insHtml}
+    <div class="add-row"><input type="search" id="add-q" placeholder="Найти позицию" aria-label="Найти позицию" value="${esc(addQuery)}">
+      <div class="add-pick" id="add-cat">${selectAddOptions(addQuery)}</div></div>
   </section>
   <p class="hint" style="margin-top:12px;max-width:72ch">Как считается занятость пола: площадь, которую напольное оборудование занимает своими габаритами, делится на площадь кухни. Остальное место уходит на проходы и рабочие зоны, поэтому оборудование обычно занимает не больше ${fmt0(S.norms.kArea*100)} % пола — это ориентир из практики проектирования пищеблоков, его можно поменять в <button type="button" class="linkish" data-set="n-ka">«Настройках расчёта»</button>. Точную проверку проходов делает план.</p>
   ${pager()}`;
@@ -5583,21 +5680,62 @@ bind[4]=()=>{
   if(P.unknown) return;
   const E=S.edits;
   const qt=document.getElementById('qty-use-total'); qt&&qt.addEventListener('click',()=>{confirmQtyReview=true;render();});
-  const qc=document.getElementById('qty-confirm-total'); qc&&qc.addEventListener('click',()=>{ if(E!==S.edits||(S.edits.qtySemantics!=null&&!['total-v1','purchase-v1'].includes(S.edits.qtySemantics))||(S.edits.qtyMigration!=null&&!['auto-v1','reviewed-v1'].includes(S.edits.qtyMigration))) return; E.qtySemantics='total-v1'; E.qtyMigration='reviewed-v1'; confirmQtyReview=false; touch(); render(); toast('Перешли к общей потребности'); });
+  const qc=document.getElementById('qty-confirm-total'); qc&&qc.addEventListener('click',()=>{ if(E!==S.edits||(S.edits.qtySemantics!=null&&!['total-v1','purchase-v1'].includes(S.edits.qtySemantics))||(S.edits.qtyMigration!=null&&!['auto-v1','reviewed-v1'].includes(S.edits.qtyMigration))) return; E.qtySemantics='total-v1'; E.qtyMigration='reviewed-v1'; confirmQtyReview=false; touch(true); render(); toast('Перешли к общей потребности'); });
   const qx=document.getElementById('qty-cancel-total'); qx&&qx.addEventListener('click',()=>{confirmQtyReview=false;render();});
-  main.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{ const r=editStep(b.dataset.q, +b.dataset.d); touch(); render(); if(r==='off') toast('Убрано вами — строка осталась бледной, её можно вернуть'); }));
-  main.querySelectorAll('[data-revert]').forEach(b=>b.addEventListener('click',()=>{ revertEdit(b.dataset.revert); touch(); render(); toast('Вернули как было по расчёту'); }));
-  main.querySelectorAll('[data-skip]').forEach(b=>b.addEventListener('click',()=>{ E.skipHave[b.dataset.skip]=true; touch(); render(); toast('Имеющееся не используется — подбор докупит недостающее'); }));
+  main.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{ const r=editStep(b.dataset.q, +b.dataset.d); touch(true); render(); if(r==='off') toast('Убрано вами — строка осталась бледной, её можно вернуть'); }));
+  main.querySelectorAll('[data-revert]').forEach(b=>b.addEventListener('click',()=>{ revertEdit(b.dataset.revert); touch(true); render(); toast('Вернули как было по расчёту'); }));
+  main.querySelectorAll('[data-skip]').forEach(b=>b.addEventListener('click',()=>{ E.skipHave[b.dataset.skip]=true; touch(true); render(); toast('Имеющееся не используется — подбор докупит недостающее'); }));
   main.querySelectorAll('[data-var]').forEach(sel=>sel.addEventListener('change',()=>{ const role=sel.dataset.var, from=sel.dataset.from, to=sel.value;
-    E.pref[role]=to; if(E.delta[from] && from!==to){ E.delta[to]=E.delta[from]; delete E.delta[from]; } touch(); render(); }));
-  main.querySelectorAll('[data-heatv]').forEach(sel=>sel.addEventListener('change',()=>{ S.heat[sel.dataset.heatv].v=sel.value; if(typeof fixGasHeat==='function') fixGasHeat(); touch(); render(); toast('Исполнение изменено и на шаге «Исходные»'); }));
-  main.querySelectorAll('[data-stale-keep]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.staleKeep, d=E.delta[id]; if(d){ const bb=P.base.get(id); d.baseAt=bb?bb.qty:0; } touch(); render(); }));
-  main.querySelectorAll('[data-stale-drop]').forEach(b=>b.addEventListener('click',()=>{ delete E.delta[b.dataset.staleDrop]; touch(); render(); }));
-  const rs=document.getElementById('edits-reset'); rs&&rs.addEventListener('click',()=>{ confirmEditsReset=true; render(); });
-  const ry=document.getElementById('edits-reset-yes'); ry&&ry.addEventListener('click',()=>{ confirmEditsReset=false; S.edits={qtySemantics:'total-v1',delta:{}, off:{}, pref:{}, skipHave:{}}; touch(); render(); toast('Все правки сняты'); });
-  const rn=document.getElementById('edits-reset-no'); rn&&rn.addEventListener('click',()=>{ confirmEditsReset=false; render(); });
-  const aq=document.getElementById('add-q'); aq.addEventListener('input',()=>{ addQuery=aq.value; const pos=aq.selectionStart; render(); const a2=document.getElementById('add-q'); a2.focus(); a2.setSelectionRange(pos,pos); });
-  document.getElementById('add-go').addEventListener('click',()=>{ const id=document.getElementById('add-cat').value; if(!id) return; const h=heatOf(CATI[id]); if(h){ const st=S.heat[h.k]; st.q=Math.min(4,(st.q==null?1:st.q)+1); } else editStep(id, +1); addQuery=''; touch(); render(); toast('Добавлено к общей потребности'); });
+    E.pref[role]=to; if(E.delta[from] && from!==to){ E.delta[to]=E.delta[from]; delete E.delta[from]; } touch(true); render(); }));
+  main.querySelectorAll('[data-heatv]').forEach(sel=>sel.addEventListener('change',()=>{ S.heat[sel.dataset.heatv].v=sel.value; if(typeof fixGasHeat==='function') fixGasHeat(); touch(true); render(); toast('Исполнение изменено и на шаге «Исходные»'); }));
+  main.querySelectorAll('[data-edit-revert]').forEach(b=>b.addEventListener('click',()=>{
+    delete E[b.dataset.editRevert][b.dataset.editId];
+    touch(true); render(); toast('Вернули расчёт');
+  }));
+  main.querySelectorAll('[data-stale-keep]').forEach(b=>b.addEventListener('click',()=>{
+    const stale=P.stale.find(x=>x.id===b.dataset.staleKeep);
+    E.delta[stale.id].baseAt=stale.now;
+    touch(true); render();
+  }));
+  document.getElementById('edits-reset')?.addEventListener('click',()=>{
+    confirmEditsReset=S; render(); document.getElementById('edits-reset-yes')?.focus({preventScroll:true});
+  });
+  document.getElementById('edits-reset-no')?.addEventListener('click',()=>{
+    confirmEditsReset=null; render(); document.getElementById('edits-reset')?.focus({preventScroll:true});
+  });
+  document.getElementById('edits-reset-yes')?.addEventListener('click',()=>{
+    confirmEditsReset=null;
+    for(const {kind,id} of userEdits()) delete E[kind][id];
+    touch(true); render(); toast('Все правки сняты');
+  });
+  const aq=document.getElementById('add-q'), picker=document.getElementById('add-cat');
+  aq.addEventListener('input',()=>{
+    addQuery=aq.value; picker.innerHTML=selectAddOptions(addQuery); picker.scrollTop=0;
+  });
+  picker.addEventListener('click',ev=>{
+    const button=ev.target.closest('[data-add-cat]');
+    if(!button) return;
+    const id=button.dataset.addCat, h=heatOf(CATI[id]);
+    if(h){ const st=S.heat[h.k]; st.q=Math.min(4,(st.q==null?1:st.q)+1); }
+    else editStep(id, +1);
+    addQuery=''; touch(true); render(); toast('Добавлено к общей потребности');
+    document.getElementById('add-q').focus({preventScroll:true});
+  });
+  aq.addEventListener('keydown',ev=>{
+    const buttons=picker.querySelectorAll('[data-add-cat]');
+    if(!buttons.length || !['ArrowDown','ArrowUp','Enter'].includes(ev.key)) return;
+    ev.preventDefault();
+    if(ev.key==='Enter'){ if(aq.value.trim()) buttons[0].click(); }
+    else buttons[ev.key==='ArrowDown'?0:buttons.length-1].focus();
+  });
+  picker.addEventListener('keydown',ev=>{
+    if(ev.key!=='ArrowDown'&&ev.key!=='ArrowUp') return;
+    const buttons=[...picker.querySelectorAll('[data-add-cat]')], i=buttons.indexOf(ev.target);
+    if(i<0) return;
+    ev.preventDefault();
+    if(ev.key==='ArrowUp') (buttons[i-1]||aq).focus();
+    else buttons[i+1]?.focus();
+  });
 };
 
 /* ---------- 5. План ---------- */
@@ -7401,7 +7539,9 @@ function updSaveState(){ const el=document.getElementById('save-state'); if(!el)
   navOpen.classList.toggle('bad',bad);
   navOpen.setAttribute('aria-label',bad?'Меню шагов, проект не сохранён':'Меню шагов');
   updStoreBar(); }
+let copyReminderTimer;
 function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar) return; let h='';
+  clearTimeout(copyReminderTimer);
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+= saveInfo.err==='locks'
     ? `<div role="alert"><span>Безопасное сохранение недоступно: браузер не поддерживает блокировки. Скачайте проект файлом.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`
     : saveInfo.err==='conflict'
@@ -7411,13 +7551,35 @@ function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar)
     : `<div role="alert"><span>Не удалось сохранить проект в этом браузере. Скачайте его файлом, чтобы не потерять.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`;
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+=`<button class="btn small tap" type="button" id="pj-save-retry">Повторить сохранение</button>`;
   if(otherTabChange) h+=`<div class="info" role="status"><span>Проект изменён в другой вкладке.</span><button class="btn small tap" type="button" id="pj-reload">Загрузить ту версию</button><button class="btn small tap" type="button" id="pj-reload-no">Оставить эту</button></div>`;
+  const project=S.pid&&STORE.meta(S.pid);
+  if(project){
+    const unsavedChanges=copyChanges-savedCopyChanges;
+    project.copyChanges=(project.copyChanges||0)+unsavedChanges;
+    if(copyChangedAt) project.copyChangedAt=copyChangedAt;
+    let later=0;
+    try{ later=Number(localStorage.getItem(copyLaterKey(S.pid)))||0; }catch(e){}
+    if(staleCopy(project) && Date.now()>=later){
+      h+=`<div class="info" role="status"><span>Скачайте копию проекта</span><button class="btn small tap" type="button" data-proj="download">Скачать копию</button><button class="btn small tap" type="button" id="pj-copy-later">Позже</button></div>`;
+    }else{
+      const delay=Math.max(copyReminderAt(project),later)-Date.now();
+      if(Number.isFinite(delay) && delay>0) copyReminderTimer=setTimeout(updStoreBar,Math.min(delay,2147483647));
+    }
+  }
   bar.innerHTML=h; bar.hidden=!h;
+  const later=document.getElementById('pj-copy-later');
+  if(later) later.addEventListener('click',()=>{
+    try{ localStorage.setItem(copyLaterKey(S.pid),String(Date.now()+COPY_DAY)); }catch(e){}
+    updStoreBar();
+  });
   const retry=document.getElementById('pj-save-retry'); retry&&retry.addEventListener('click',()=>save());
   const r=document.getElementById('pj-reload'); r&&r.addEventListener('click',()=>{ otherTabChange=false; const raw=STORE.raw(S.pid), d=raw&&JSON.parse(raw); if(d) openProjectData(d,{expectedRaw:raw,keepStep:true, msg:'Загружена версия из другой вкладки'}); else updStoreBar(); });
   const n=document.getElementById('pj-reload-no'); n&&n.addEventListener('click',()=>{ otherTabChange=false; updStoreBar(); }); }
-window.addEventListener('storage',e=>{ if(!S.pid) return;
-  if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw){ otherTabChange=true; updStoreBar(); }
-  if(e.key===STORE.IX && document.getElementById('pj-screen')) renderProjects(); });
+window.addEventListener('storage',e=>{
+  if(S.pid){
+    if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw) otherTabChange=true;
+    if(e.key===null || e.key===STORE.PK+S.pid || e.key===STORE.IX || e.key===copyLaterKey(S.pid)) updStoreBar();
+  }
+  if((e.key===null || e.key.startsWith('trapeznaya')) && document.getElementById('pj-screen')) renderProjects(); });
 
 /* ---- открыть проект ---- */
 function resetUiState(){ planRebuilt=false; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmRoomDel=false; rpOpen=false; confirmArrange=false; otherTabChange=false; }
@@ -7458,7 +7620,9 @@ async function openProjectData(data, opts){
   let targetRaw=Object.prototype.hasOwnProperty.call(opts,'expectedRaw')?opts.expectedRaw:STORE.raw(m.pid);
   if(opts.persist){
     m.updatedAt=new Date().toISOString();
-    const result=await STORE.save(m.pid,m,{name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null},targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
+    const summary={name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null};
+    if(targetRaw) summary.copyChangedAt=m.updatedAt;
+    const result=await STORE.save(m.pid,m,summary,targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
     if(intent!==transitionIntent||S!==prior||epoch!==projectEpoch) return;
     if(result.error==='cancelled' && snap()!==beforeTarget) return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     if(!result.ok){
@@ -7474,7 +7638,7 @@ async function openProjectData(data, opts){
       return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     }
   }
-  savedRaw=targetRaw; S=m; projectEpoch++; resetUiState();
+  savedRaw=targetRaw; S=m; projectEpoch++; copyChanges=savedCopyChanges=0; copyChangedAt=null; resetUiState();
   undoStack=[]; redoStack=[]; lastPush=0;
   if(!opts.keepStep) step=0;
   render(); lastSnap=snap(); updUndo();
@@ -7541,7 +7705,8 @@ function downloadProjectInBrowser(text, name){
   }
 }
 async function downloadProject(id){
-  let data; if(!id || id===S.pid){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
+  const active=!id || id===S.pid, epoch=projectEpoch, changes=copyChanges;
+  let data; if(active){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
   if(!data){ toast('Проект не найден'); return; }
   const text=projectFile(data), name=projectFileName(data);
   try{ downloadProjectInBrowser(text,name); }catch(e){ showJsonFallback(text,name); return; }
@@ -7549,8 +7714,17 @@ async function downloadProject(id){
   toast('Скачивание файла проекта начато');
   // Ошибка локальной отметки не означает ошибку уже выданного файла.
   try{
-    if(id){ await saveQueue; const result=await STORE.mark(id,{exportedAt});
-      if(!result||!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось'); }
+    if(id){
+      const marked=saveQueue.then(async()=>{
+        const result=await STORE.mark(id,{exportedAt,copyChanges:0});
+        if(result.ok && active && projectEpoch===epoch) savedCopyChanges=changes;
+        return result;
+      });
+      saveQueue=marked.then(()=>{},()=>{});
+      const result=await marked;
+      if(!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось');
+      updStoreBar();
+    }
     if(document.getElementById('pj-screen')) renderProjects();
   }catch(e){ toast('Скачивание файла проекта начато; отметку о копии в браузере обновить не удалось'); }
 }
@@ -7984,7 +8158,17 @@ function renderInterview(sc){
   sc.scrollTop=0;
   heading.focus({preventScroll:true});
 }
-function staleCopy(p){ if(!p.exportedAt) return true; const e=new Date(p.exportedAt), u=new Date(p.updatedAt||0); return u>e && (Date.now()-e)>3*24*3600*1000; }
+function copyReminderAt(p){
+  if(p.copyChanges>=30) return 0;
+  const base=Date.parse(p.exportedAt||p.createdAt), changed=Date.parse(p.copyChangedAt||p.updatedAt);
+  return changed>base || (changed===base && p.copyChanges>0) ? base+7*COPY_DAY+1 : Infinity;
+}
+function staleCopy(p){ return Date.now()>=copyReminderAt(p); }
+function updatePersistenceStatus(){
+  const status=document.getElementById('pj-persistence'); if(!status) return;
+  status.hidden=persistentStorage===null;
+  status.textContent=persistentStorage===true?'Браузер не удалит проекты сам':persistentStorage===false?'Браузер может удалить проекты при нехватке места — скачивайте копии':'';
+}
 function openProjects(){ closeProjMenu();
   let sc=document.getElementById('pj-screen'); if(!sc){ sc=document.createElement('div'); sc.className='pj-screen'; sc.id='pj-screen'; sc.setAttribute('role','region'); sc.setAttribute('aria-label','Мои проекты'); document.body.appendChild(sc); document.body.style.overflow='hidden'; }
   renderProjects(); }
@@ -8004,11 +8188,13 @@ function renderProjects(){
       <h3>${esc(p.name||'Без названия')}</h3>${p.org?`<div class="org">${esc(p.org)}</div>`:''}
       <div class="meta">изменён ${esc(fmtDT(p.updatedAt))}</div>${sum?`<div class="sum">${esc(sum)}</div>`:''}
       ${p.variantOf?`<div class="var">вариант от «${esc(names.get(p.variantOf)||'удалённого проекта')}»</div>`:''}
-      ${staleCopy(p)?'<div class="nocopy">копия файлом не сохранялась</div>':''}
+      <div class="${staleCopy(p)?'nocopy':'meta'}">${p.exportedAt?`копия от ${esc(fmtDT(p.exportedAt))}`:'копия файлом не сохранялась'}</div>
       ${del?`<div class="pj-confirm" role="alert"><span>Удалить «${esc(p.name)}» из этого браузера? Если файла проекта нет, восстановить его будет нельзя.</span><div class="btns"><button class="btn danger tap" type="button" data-pa="del" data-id="${esc(p.id)}">Удалить</button><button class="btn tap" type="button" data-pa="delno">Отмена</button></div></div>`
       :`<div class="row"><button class="btn primary tap" type="button" data-pa="open" data-id="${esc(p.id)}">${isLast?'Продолжить':'Открыть'}</button><span class="pj-inline">${actions}</span>
         <details class="pj-more"><summary aria-label="Ещё действия с проектом «${esc(p.name)}»">⋯</summary><div>${actions.replace(/btn tap danger/,'danger').replace(/btn tap/g,'')}</div></details></div>`}
     </article>`; };
+  const used=storageUsed();
+  const usedMB=used===null?'':(used/1000000).toLocaleString('ru-RU',{maximumFractionDigits:2});
   sc.innerHTML=`<div class="pj-in">
     <div class="pj-head"><div><div class="kicker">Кухня трапезной</div><h2>Мои проекты</h2></div>${S.pid&&STORE.meta(S.pid)&&!(pjPending&&pjPending.id===S.pid)?`<button class="btn tap" type="button" data-pa="back">← Вернуться к «${esc(S.name)}»</button>`:''}</div>
     <div class="pj-actions"><button class="btn primary tap" type="button" data-pa="new">Новый проект</button><button class="btn tap" type="button" data-pa="upload">Загрузить проект</button><button class="btn tap" type="button" data-pa="example">Открыть пример</button></div>
@@ -8018,7 +8204,11 @@ function renderProjects(){
     ${all.length>6?`<input class="pj-search" type="search" id="pj-q" placeholder="Поиск по названию и приходу" aria-label="Поиск проектов" value="${esc(pjQuery)}">`:''}
     ${all.length?`<div class="pj-list">${list.map(card).join('')||'<p class="pj-empty">Ничего не нашлось.</p>'}</div>`
       :`<p class="pj-empty">Проектов пока нет. Создайте новый, загрузите файл проекта или откройте пример, чтобы посмотреть, как всё устроено.</p>`}
-    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p></div>`;
+    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p>
+    ${used!==null?`<p class="hint">Занято ${usedMB} из 10 МБ</p>`:''}
+    ${used>=STORAGE_LIMIT*0.8?'<p class="bad">Место почти закончилось. Скачайте копии и удалите ненужные проекты</p>':''}
+    <p class="hint" id="pj-persistence" hidden></p></div>`;
+  updatePersistenceStatus();
   sc.querySelectorAll('[data-pa]').forEach(b=>b.addEventListener('click',()=>pjAction(b.dataset.pa, b.dataset.id)));
   const q=document.getElementById('pj-q'); q&&q.addEventListener('input',()=>{ pjQuery=q.value; const pos=q.selectionStart; renderProjects(); const q2=document.getElementById('pj-q'); q2.focus(); q2.setSelectionRange(pos,pos); });
   const f=document.getElementById('pj-new-form'); f&&f.addEventListener('submit',e=>{ e.preventDefault(); const n=document.getElementById('pj-new-name').value.trim()||'Новая трапезная', pp=parseFloat(document.getElementById('pj-new-people').value)||40;
@@ -8038,7 +8228,9 @@ function pjAction(a, id){
   else if(a==='del'){ pjConfirmDel=null; deleteWithUndo(id); }
 }
 async function finishPending(){ if(!pjPending) return; clearTimeout(pjPending.timer); const {id,raw}=pjPending; const prior=S, epoch=projectEpoch, beforeDelete=snap(); pjPending=null; const result=await STORE.remove(id,raw); if(!result.ok){ toast('Не удалось удалить проект: версия изменилась или запись недоступна'); renderProjects(); return; } const u=document.getElementById('pj-undo'); u&&u.remove();
-  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } } }
+  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } }
+  renderProjects();
+}
 async function deleteWithUndo(id){
   await finishPending();
   const meta=STORE.meta(id); if(!meta) return;
