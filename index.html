@@ -518,6 +518,28 @@ html.set-lock,html.set-lock body{overflow:hidden}
 #plan .room-lbl{user-select:none;-webkit-user-select:none}
 @media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
 </style>
+<style>
+.pj-in.interview{max-width:720px}
+.interview form,.interview-body{display:grid;gap:16px;min-width:0}
+.interview-progress{display:grid;gap:6px}
+.interview-progress progress{width:100%;height:8px;accent-color:var(--steel)}
+.interview h2{margin:0}
+.interview fieldset{min-width:0;border:0;margin:0;padding:0}
+.interview legend{margin-bottom:5px;color:var(--ink-2);font-size:13px}
+.interview .interview-legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+.interview .seg{display:grid;grid-template-columns:minmax(0,1fr)}
+.interview-option{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;background:var(--sheet);border-radius:var(--r);cursor:pointer}
+.interview-option:has(input:checked){background:var(--steel-soft)}
+.interview-option input{width:18px;height:18px;flex:none;accent-color:var(--steel)}
+.interview-footer{position:sticky;bottom:0;display:grid;gap:8px;padding:10px 0 max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--rule);background:var(--paper)}
+.interview-footer .btn,.brief-panel .btn{min-height:44px;white-space:normal}
+.interview [hidden]{display:none}
+.brief-panel table{width:100%;border-collapse:collapse}
+.brief-panel th,.brief-panel td{padding:6px 8px 6px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.brief-panel th{width:46%;font-weight:500}
+.brief-panel td{white-space:pre-wrap}
+.brief-panel .hint,.brief-panel .btn{margin-top:10px}
+</style>
 
 <header class="app wrap">
   <div class="head-row"><div class="kicker">Проектирование кухни трапезной</div><div class="proj-menu-wrap"><button type="button" class="btn small tap" id="proj-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="proj-menu" title="Проект: мои проекты, файл, вариант"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M1 2.5h5l1.5 1.5H15v8.5H1z" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span>Проект ▾</span></button></div></div>
@@ -1389,7 +1411,7 @@ function normWarns(){ const N=(typeof S!=='undefined'&&S&&S.norms)||{}, w={};
   return w; }
 function exampleData(){
   return {
-    v:2, example:true, name:'Трапезная воскресной школы', pid:'', createdAt:'', updatedAt:'', variantOf:null,
+    v:2, example:true, name:'Трапезная воскресной школы', pid:'', createdAt:'', updatedAt:'', variantOf:null, brief:null,
     people:60, meals:2,
     heat:{combi:{on:true,v:'6',q:1,fuel:'el'}, plate:{on:true,v:'4',q:1,fuel:'el'}, kettle:{on:false,v:'60',q:1,fuel:'el'}, pan:{on:false,v:'40',q:1,fuel:'el'}, rice:{on:false,v:'5',q:1}, boiler:{on:true,v:'20',q:1}, crepe:{on:false,v:'1',q:1}},
     coldOn:true, dishware:3,
@@ -1420,6 +1442,73 @@ function exampleData(){
 }
 // сети проектируются: точки подключения не требуются, «Требуемые подключения» — задание, куда вывести сети
 const NET_KEYS=['water','sewer','vent','el','gas'];
+const BRIEF = {
+  title:'Со слов заказчика',
+  missing:'не указано',
+  netOptions:[['have','Есть'],['none','Нет'],['unk','Неизвестно']],
+  steps:[
+    {title:'О какой трапезной речь?', intro:'Расскажите о трапезной. Оборудование подберём по ответам. Если чего-то не знаете, пропустите: ответить можно позже.', fields:[
+      {key:'name', label:'Название', project:true, initial:'Новая трапезная'},
+      {key:'place', label:'Что это', options:[['parish','Приходской храм'],['monastery','Монастырь'],['school','Воскресная школа'],['pilgrim','Паломнический центр'],['other','Другое']]}
+    ]},
+    {title:'Как питание устроено сейчас?', fields:[
+      {key:'now', options:[['none','Кухни нет, начинаем с нуля'],['kitchen','Есть кухня, готовим на месте'],['delivered','Привозят готовое'],['home','Готовят дома и приносят']]},
+      {key:'issues', label:'Что мешает', multiple:true, options:[['space','Тесно'],['power','Не хватает электричества'],['vent','Нет вытяжки или она не справляется'],['old','Старая техника'],['dish','Неудобно мыть посуду'],['store','Негде хранить продукты']]}
+    ]},
+    {title:'Каким питание должно стать?', fields:[
+      {key:'target', options:[['raw','Готовим всё из сырых продуктов'],['semi','Часть готовим из полуфабрикатов'],['reheat','Только разогреваем и раздаём']]}
+    ]},
+    {title:'Кто будет готовить?', fields:[
+      {key:'cooks', options:[['pro','Повара'],['vol','Прихожане-добровольцы'],['mix','Повар и добровольцы']]},
+      {key:'cooksN', label:'Сколько человек на кухне одновременно', number:true, min:1, max:50, integer:true}
+    ]},
+    {title:'Сколько человек ест?', fields:[
+      {key:'usual', label:'За одной трапезой в обычный день', number:true, min:1, max:600, integer:true, required:true},
+      {key:'peak', label:'В самые людные дни, например на престольный праздник', number:true, min:1, max:600, integer:true},
+      {key:'calc', label:'На сколько человек рассчитывать кухню?', initial:'usual', options:[['usual','На обычный день'],['peak','На людный день']], hint:'Если на обычный, в людные дни еду готовят в несколько заходов'},
+      {key:'ages', label:'Кто ест', multiple:true, options:[['adult','Взрослые'],['kids','Дети до 7 лет'],['teens','Школьники'],['old','Пожилые']]}
+    ]},
+    {title:'Как часто бывают трапезы?', fields:[
+      {key:'days', options:[['daily','Каждый день'],['week','Несколько раз в неделю'],['sunday','По воскресеньям и праздникам'],['feast','Только по большим праздникам']]},
+      {key:'meals', label:'Трапез в день', project:true, initial:1, options:[[1,'1'],[2,'2'],[3,'3']]}
+    ]},
+    {title:'Что готовят?', fields:[
+      {key:'menu', multiple:true, options:[['soup','Супы'],['rice','Каши и рис'],['fish','Много рыбы'],['meat','Много мяса и птицы'],['veg','Овощи и салаты'],['bake','Выпечка'],['blini','Блины'],['drink','Чай, компот, кисель']]},
+      {key:'fasting', label:'Пост соблюдают', options:[['yes','Да, всегда'],['some','Иногда'],['no','Нет']]}
+    ]},
+    {title:'Как подают и чем запасаются?', fields:[
+      {key:'service', options:[['table','Накрывают на столы'],['self','Раздача, берут сами']]},
+      {key:'dishware', label:'Тарелок и чашек на человека', project:true, initial:3, number:true, min:1, max:8, integer:true},
+      {key:'supply', label:'Продукты завозят', options:[['day','Каждый день'],['week','Раз или два в неделю'],['rare','Реже']]},
+      {key:'coldOn', label:'Холодильники', project:true, initial:true, options:[[true,'Подобрать'],[false,'Уже есть, не подбирать']]}
+    ]},
+    {title:'Что известно о помещении?', fields:[
+      {key:'d', label:'Длина кухни, м', project:true, number:true, min:2, max:30},
+      {key:'w', label:'Ширина кухни, м', project:true, number:true, min:2, max:30},
+      ...NET_KEYS.map((key,i)=>({key, label:['Вода','Канализация','Вентиляция','Электрика','Газ'][i], project:true, net:true, initial:'unk'})),
+      {key:'kw', label:'Выделено электричества, кВт', project:true, number:true},
+      {key:'ph', label:'Ввод', project:true, initial:3, options:[[1,'1 фаза'],[3,'3 фазы']]},
+      {key:'remark', label:'Что ещё важно знать', textarea:true, max:500}
+    ]}
+  ]
+};
+const briefFields=BRIEF.steps.flatMap(({title,fields})=>fields.filter(f=>!f.project).map(f=>({label:title,...f})));
+function normBrief(b){
+  if(!b || typeof b!=='object' || Array.isArray(b)) return null;
+  return Object.fromEntries(briefFields.map(f=>{
+    const v=b[f.key], allowed=x=>f.options.some(([key])=>key===x);
+    if(f.multiple) return [f.key, Array.isArray(v)?v.filter(allowed):[]];
+    if(f.options) return [f.key, allowed(v)?v:(f.initial??'')];
+    if(f.number) return [f.key, Number.isInteger(v)&&v>=f.min&&v<=f.max?v:null];
+    return [f.key, typeof v==='string'?v.slice(0,f.max):''];
+  }));
+}
+function briefRows(b){
+  return briefFields.map(({key,label,options,multiple})=>{
+    const value=b[key], answer=v=>options.find(([option])=>option===v)?.[1]||'';
+    return [label, multiple?value.map(answer).join(', '):options?answer(value):String(value??'')];
+  });
+}
 const netState=(s,k)=>s&&s.nets&&['have','none','unk'].includes(s.nets[k])?s.nets[k]:normNets(s||{})[k];
 function gasStatus(s){ const state=netState(s,'gas');
   return state==='have'?(s.gas.src==='bottle'?'есть, баллоны':'есть, сеть'):state==='none'?'нет':'неизвестно'; }
@@ -3444,7 +3533,7 @@ function normHeat(n){ for(const k in (n.heat||{})){ const st=n.heat[k]; if(st&&t
 function normRes(r){ r=r||{}; const pos=v=>(typeof v==='number'&&isFinite(v)&&v>0)?v:null;
   return {kw:pos(r.kw), ph:r.ph===1?1:3, max:pos(r.max), phMax:r.phMax===1?1:3, fit:!!r.fit}; }
 function migrate(o){
-  if(o.v===2){ const n=Object.assign(exampleData(), o, {norms:Object.assign(exampleData().norms, o.norms||{}), res:normRes(o.res), nets:normNets(o), report:normReport(o.report), edits:normEdits(o.edits), planDims:['all','sel','off'].includes(o.planDims)?o.planDims:'all'}); migrateGas(n,o.gas); n.utilities=netsAllNone(n)?'design':'existing'; n.existing=(Array.isArray(o.existing)?o.existing:[]).map(normExisting); normHeat(n); n.pid=o.pid||''; n.createdAt=o.createdAt||''; n.updatedAt=o.updatedAt||''; n.variantOf=o.variantOf||null; if(!o.rooms) n.rooms=null; prepare(n); clampAll(n); return n; }
+  if(o.v===2){ const n=Object.assign(exampleData(), o, {brief:normBrief(o.brief), norms:Object.assign(exampleData().norms, o.norms||{}), res:normRes(o.res), nets:normNets(o), report:normReport(o.report), edits:normEdits(o.edits), planDims:['all','sel','off'].includes(o.planDims)?o.planDims:'all'}); migrateGas(n,o.gas); n.utilities=netsAllNone(n)?'design':'existing'; n.existing=(Array.isArray(o.existing)?o.existing:[]).map(normExisting); normHeat(n); n.pid=o.pid||''; n.createdAt=o.createdAt||''; n.updatedAt=o.updatedAt||''; n.variantOf=o.variantOf||null; if(!o.rooms) n.rooms=null; prepare(n); clampAll(n); return n; }
   if(o.v===1){ const n=exampleState(); n.example=false; n.name=o.name||n.name; n.people=o.people||n.people; n.meals=o.meals||n.meals;
     if(o.room){ n.room={w:o.room.w, d:o.room.d}; n.openings=[{id:'o1', type:'door', side:'b', off:o.room.doorX||0.6, w:o.room.doorW||0.9, swing:'in', hinge:'l', to:'hall'}]; n.points=[]; }
     if(o.res){ n.res=normRes(o.res); }
@@ -3838,9 +3927,19 @@ function heatRecPanel(){ const N=S.people, who=`${N} ${plural(N,'человек�
     <ul class="hrec-list">${d.map(x=>`<li><label class="check tap"><input type="checkbox" data-hrec="${x.k}" ${heatRecOff.has(x.k)?'':'checked'}><span>${esc(x.text)}</span></label></li>`).join('')}</ul>
     ${heatRecErr?'<p class="hrec-err" role="alert">Нужен пароконвектомат или плита — оставьте отмеченным хотя бы один.</p>':''}
     <div class="btns"><button class="btn primary tap" type="button" id="hrec-ok">Применить</button><button class="btn tap" type="button" id="hrec-no">Отмена</button></div></div>`; }
+function briefPanel(b){
+  const rows=briefRows(b), missing=rows.filter(([,answer])=>!answer).map(([question])=>question);
+  return `<section class="panel brief-panel"><h3>${BRIEF.title}</h3>
+    <table><tbody>${rows.filter(([,answer])=>answer).map(([question,answer])=>`<tr><th scope="row">${esc(question)}</th><td>${esc(answer)}</td></tr>`).join('')}</tbody></table>
+    ${missing.length?`<p class="hint">Не указано: ${esc(missing.join(', '))}</p>`:''}
+    <button class="btn" type="button" id="brief-edit" aria-describedby="brief-edit-hint">Изменить ответы</button>
+    <p class="hint" id="brief-edit-hint">Изменение ответов не пересчитывает кухню: число человек и оборудование правятся ниже.</p>
+  </section>`;
+}
 function stepInput(){
   return `${stepHead('Исходные данные', `Сколько людей кормить и каким тепловым оборудованием готовить. Под это приложение посчитает, сколько мощности нужно кухне, и сравнит с тем, что есть сейчас и до чего можно увеличить. Приготовление пищи первично: пароконвектомат и/или плита — индукционная или газовая — обязательны, от них строится вся кухня.`)}${exampleBar()}
   <div class="stack">
+  ${S.brief ? briefPanel(S.brief) : ''}
   <section class="panel"><h3>Трапеза</h3><div class="fields">
     ${num('people','Человек за одной трапезой',S.people,1,1,600)}
     <div class="field"><span>Трапез в день</span>${seg('meals',S.meals,[[1,'1'],[2,'2'],[3,'3']])}</div>
@@ -3857,6 +3956,7 @@ function stepInput(){
   </div>${pager()}`;
 }
 bind[0]=()=>{
+  const editBrief=main.querySelector('#brief-edit'); if(editBrief) editBrief.onclick=()=>startInterview(true);
   segBind(main,(k,v)=>{ if(k==='meals') S.meals=+v;
     if(k.startsWith('fuel-')){ const hk=k.slice(5); S.heat[hk].fuel=v; const m=fixGasHeat(); touch(); render(); toast(m.length?m.join('. '):(v==='gas'?`${HEATI[hk].n}: газовое исполнение`:`${HEATI[hk].n}: электрическое исполнение`)); return; }
     if(k.startsWith('h-')){ S.heat[k.slice(2)].v=v; touch(); render(); return; } touch(); recompute(); });
@@ -6388,6 +6488,7 @@ REPORT.register({ id:'input', title:'Исходные данные', group:'Об
       {t:'kv', cols:2, rows:[['Человек за одной трапезой', fmt0(S.people)],['Трапез в день', String(S.meals)],['Тарелок и чашек на человека', String(S.dishware||3)],
         ['Холодильное оборудование', S.coldOn!==false?'подбирать':'не подбирать'],['Много рыбы', S.feats.fish?'да, отдельные стол и ванна':'нет'],['Много мяса и птицы', S.feats.meat?'да, отдельные стол и ванна':'нет'],
         ['Режим правил', S.norms.strict?'строгий: требования общепита':'здравый смысл'], ...(netsOpen(S)?[['Инженерные сети',netsAllNone(S)?'проектируются':NET_KEYS.slice(0,4).map(k=>`${({water:'вода',sewer:'канализация',vent:'вентиляция',el:'электрика'})[k]} — ${({have:'есть',none:'проектируется',unk:'неизвестно'})[netState(S,k)]}`).join('; ')]]:[])]},
+      ...(S.brief?[{t:'h3', text:BRIEF.title}, {t:'kv', cols:1, rows:briefRows(S.brief).map(([question,answer])=>[question,answer||BRIEF.missing])}]:[]),
       {t:'h3', text:'Тепловое оборудование — выбрано вручную'},
       {t:'table', cols:[{title:'Аппарат',w:3},{title:'Исполнение',w:2},{title:'Шт',w:.6,align:'r'},{title:'Топливо',w:1},{title:'кВт эл.',w:1,align:'r'},{title:'Газ, кВт тепл.',w:1.2,align:'r'}], rows:heat},
       {t:'h3', text:'Энергоснабжение и газ'},
@@ -7210,6 +7311,29 @@ function blankProject(name, people){
   return o; }
 function createProject(data, msg){ data.pid=newPid(); data.createdAt=new Date().toISOString(); data.variantOf=data.variantOf||null;
   return openProjectData(data,{persist:true, msg, expectedRaw:null}); }
+function projectFromBrief(a){
+  const b=normBrief(a), n=b.calc==='peak'&&b.peak!=null?b.peak:b.usual;
+  const project=blankProject(a.name?.trim(), n);
+  project.meals=a.meals??1;
+  project.dishware=a.dishware??3;
+  project.coldOn=a.coldOn??true;
+  project.feats.fish=b.menu.includes('fish');
+  project.feats.meat=b.menu.includes('meat');
+  if(b.menu.includes('blini')) project.heat.crepe.on=true;
+  if(b.menu.includes('rice')) project.heat.rice.on=true;
+  if(b.target==='reheat'){
+    project.heat.kettle.on=false;
+    project.heat.pan.on=false;
+  }
+  if(a.w!=null&&a.d!=null) Object.assign(project.rooms[0], {w:a.w, d:a.d});
+  Object.assign(project.nets, a.nets);
+  project.gas.on=project.nets.gas==='have';
+  project.res.kw=a.kw??null;
+  project.res.ph=a.ph??3;
+  project.utilities=netsAllNone(project)?'design':'existing';
+  project.brief=b;
+  return project;
+}
 function nextVariantName(base){ const names=new Set(STORE.list().map(x=>x.name)); const root=base.replace(/ — вариант [А-Я]$/,'');
   for(const L of 'БВГДЕЖЗИКЛМНОПРСТУФХЦЧШЭЮЯ'){ const n=`${root} — вариант ${L}`; if(!names.has(n)) return {name:n, letter:L}; } return {name:root+' — вариант', letter:''}; }
 function makeVariant(id){
@@ -7344,6 +7468,7 @@ function sanitizeProject(d){
       if(filtered.length) d.extras=filtered; else delete d.extras; }
   }
   if(!pos(d.people)){ d.people=defaults.people; messages.push('Восстановлено количество людей'); }
+  d.brief=normBrief(d.brief);
   return messages;
 }
 // Проверяем файл до миграции и пробного рендера: неверные типы нельзя молча исправлять.
@@ -7520,14 +7645,170 @@ window.addEventListener('dragleave',e=>{ if(!hasFiles(e)) return; dragDepth=Math
 window.addEventListener('drop',e=>{ if(!hasFiles(e)) return; e.preventDefault(); dragDepth=0; const d=document.getElementById('pj-drop'); d&&d.remove(); const f=e.dataTransfer.files&&e.dataTransfer.files[0]; importProjectFile(f); });
 
 /* ---- экран «Мои проекты» ---- */
-let pjQuery='', pjNewOpen=false, pjConfirmDel=null, pjPending=null;   // pjPending: {id, name, timer}
+let pjQuery='', pjNewOpen=false, pjConfirmDel=null, pjPending=null, pjInterview=null;   // pjPending: {id, name, timer}
+function startInterview(edit=false){
+  const saved=edit?S.brief:{};
+  const fields=BRIEF.steps.flatMap(step=>step.fields).filter(f=>!edit||!f.project);
+  const answers=Object.fromEntries(fields.map(f=>{
+    const value=saved[f.key]??f.initial??(f.multiple?[]:'');
+    return [f.key,f.number?String(value):value];
+  }));
+  pjNewOpen=false;
+  pjInterview={edit, index:0, answers, initial:JSON.stringify(answers)};
+  openProjects();
+}
+function interviewField(f, title, answers){
+  const {key}=f, value=answers[key], label=f.label||title;
+  const options=f.net?BRIEF.netOptions:f.options;
+  if(options){
+    return `<fieldset data-interview-group="${key}"${key==='calc'&&!answers.peak.trim()?' hidden':''}>
+      <legend${f.label?'':' class="interview-legend"'}>${esc(label)}</legend>
+      <div class="seg">${options.map(([option,text])=>`<label class="interview-option">
+        <input type="${f.multiple?'checkbox':'radio'}" name="${key}" value="${esc(option)}"${(f.multiple?value.includes(option):value===option)?' checked':''}>
+        <span>${esc(text)}</span></label>`).join('')}</div>
+      ${f.hint?`<p class="hint">${esc(f.hint)}</p>`:''}</fieldset>`;
+  }
+  if(f.textarea) return `<label class="field"><span>${esc(label)}</span><textarea name="${key}" maxlength="${f.max}">
+${esc(value)}</textarea></label>`;
+  const id='brief-'+key;
+  return `<label class="field"><span>${esc(label)}</span><input id="${id}" name="${key}" type="text" value="${esc(value)}"${f.number?
+    ` inputmode="${f.integer?'numeric':'decimal'}" autocomplete="off" data-interview-number${f.min!=null?` min="${f.min}"`:''}${f.max!=null?` max="${f.max}"`:''}${f.required?' required':' data-optional'}`:''}></label>`;
+}
+function readInterview(form, fields, answers){
+  const data=new FormData(form);
+  for(const f of fields){
+    const value=data.get(f.key), options=f.net?BRIEF.netOptions:f.options;
+    answers[f.key]=f.multiple?data.getAll(f.key):options?(options.find(([option])=>String(option)===value)?.[0]??''):value;
+  }
+}
+function interviewNumber(value){
+  const raw=value.replace(/\s+/g,'').replace(',','.');
+  return raw?Number(raw):null;
+}
+function validateInterview(form, fields, answers){
+  const fail=(key,msg)=>{
+    const input=form.elements.namedItem(key);
+    setFieldError(input,msg);
+    input.focus();
+    return false;
+  };
+  const numbers=fields.filter(f=>f.number);
+  for(const f of numbers) clearFieldError(form.elements.namedItem(f.key));
+  if(form.elements.namedItem('w')&&Boolean(answers.w.trim())!==Boolean(answers.d.trim())){
+    return fail(answers.w.trim()?'d':'w','Укажите оба размера или ни одного');
+  }
+  for(const f of numbers){
+    const input=form.elements.namedItem(f.key), result=checkNum(input);
+    if(f.key==='peak'){
+      const peak=interviewNumber(answers.peak);
+      if(peak!=null&&peak<interviewNumber(answers.usual)) return fail('peak','Не может быть меньше, чем в обычный день');
+    }
+    if(result.ok&&(!f.integer||Number.isInteger(Number(result.value)))) continue;
+    const msg=['usual','peak'].includes(f.key)?'Укажите число от 1 до 600':result.msg||`${f.label} — от ${f.min} до ${f.max}`;
+    return fail(f.key,msg);
+  }
+  return true;
+}
+function renderInterview(sc){
+  const {index,edit,answers,initial}=pjInterview, {title,intro,fields:all}=BRIEF.steps[index];
+  const total=BRIEF.steps.length, last=index===total-1, fields=all.filter(f=>!edit||!f.project);
+  const html=fields.map(f=>interviewField(f,title,answers));
+  if(fields[0].key==='d') html.splice(0,2,`<div class="fields">${html.slice(0,2).join('')}</div>`);
+  sc.innerHTML=`<div class="pj-in interview"><form id="pj-interview" novalidate>
+    <div class="interview-progress"><span id="interview-progress-label">Вопрос ${index+1} из ${total}</span>
+      <progress aria-labelledby="interview-progress-label" value="${index+1}" max="${total}"></progress></div>
+    <h2 id="interview-title" tabindex="-1">${esc(title)}</h2>
+    <div class="interview-body">${intro?`<p class="hint">${esc(intro)}</p>`:''}${html.join('')}</div>
+    <div class="interview-footer">
+      <div class="btns" data-interview-actions>
+        <button type="button" class="btn" data-interview="back"${index===0?' disabled':''}>Назад</button>
+        <button type="submit" class="btn primary" data-interview="next">${last?(edit?'Сохранить ответы':'Создать проект'):'Дальше'}</button>
+        <button type="button" class="btn" data-interview="cancel">Отмена</button>
+      </div>
+      ${!edit&&index===0?'<div data-interview-actions><button type="button" class="btn" data-interview="manual">Создать без расспроса</button></div>':''}
+      <div data-interview-confirm hidden>
+        <p role="alert">Закрыть расспрос? Ответы не сохранятся</p>
+        <div class="btns"><button type="button" class="btn" data-interview="close">Закрыть</button>
+          <button type="button" class="btn primary" data-interview="continue">Продолжить</button></div>
+      </div>
+    </div>
+  </form></div>`;
+  const form=sc.querySelector('form'), heading=sc.querySelector('h2');
+  const button=action=>form.querySelector(`[data-interview="${action}"]`);
+  const move=delta=>{ pjInterview.index+=delta; renderInterview(sc); };
+  const list=()=>{
+    pjInterview=null;
+    renderProjects();
+    sc.scrollTop=0;
+    sc.querySelector('[data-pa="new"]').focus();
+  };
+  const confirmClose=open=>{
+    form.querySelectorAll('[data-interview-actions]').forEach(el=>{ el.hidden=open; });
+    form.querySelector('[data-interview-confirm]').hidden=!open;
+    form.querySelector('.interview-body').inert=open;
+    button(open?'continue':'cancel').focus();
+  };
+  button('back').onclick=()=>{ readInterview(form,fields,answers); move(-1); };
+  button('cancel').onclick=()=>{
+    readInterview(form,fields,answers);
+    if(JSON.stringify(answers)!==initial) confirmClose(true);
+    else list();
+  };
+  button('close').onclick=list;
+  button('continue').onclick=()=>confirmClose(false);
+  const manual=button('manual');
+  if(manual) manual.onclick=()=>{
+    pjInterview=null;
+    pjNewOpen=true;
+    renderProjects();
+    sc.querySelector('#pj-new-name').focus();
+  };
+  form.addEventListener('input',e=>{
+    const input=e.target;
+    if(input.matches('[data-interview-number]')) clearFieldError(input);
+    if(input.name==='peak') form.querySelector('[data-interview-group="calc"]').hidden=!input.value.trim();
+  });
+  form.addEventListener('keydown',e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&e.target.matches('input,textarea')){
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(form.inert || !form.querySelector('[data-interview-confirm]').hidden) return;
+    readInterview(form,fields,answers);
+    if(!validateInterview(form,fields,answers)) return;
+    if(!last){ move(1); return; }
+    const data={...answers};
+    for(const f of BRIEF.steps.flatMap(step=>step.fields)){
+      if(f.number&&typeof data[f.key]==='string') data[f.key]=interviewNumber(data[f.key]);
+    }
+    if(data.peak==null) data.calc='usual';
+    if(edit){
+      S.brief=normBrief(data);
+      closeProjects();
+      touch();
+      render();
+      document.getElementById('brief-edit').focus();
+    }else{
+      data.nets=Object.fromEntries(NET_KEYS.map(key=>[key,data[key]]));
+      form.inert=true;
+      try{ await createProject(projectFromBrief(data),'Проект создан по вашим ответам. Проверьте исходные данные'); }
+      finally{ form.inert=false; }
+    }
+  });
+  sc.scrollTop=0;
+  heading.focus({preventScroll:true});
+}
 function staleCopy(p){ if(!p.exportedAt) return true; const e=new Date(p.exportedAt), u=new Date(p.updatedAt||0); return u>e && (Date.now()-e)>3*24*3600*1000; }
-function openProjects(opts){ opts=opts||{}; closeProjMenu(); if(opts.newForm) pjNewOpen=true;
+function openProjects(){ closeProjMenu();
   let sc=document.getElementById('pj-screen'); if(!sc){ sc=document.createElement('div'); sc.className='pj-screen'; sc.id='pj-screen'; sc.setAttribute('role','region'); sc.setAttribute('aria-label','Мои проекты'); document.body.appendChild(sc); document.body.style.overflow='hidden'; }
-  renderProjects(); if(opts.newForm){ const n=document.getElementById('pj-new-name'); n&&n.focus(); } }
-function closeProjects(cancel=true){ if(cancel) transitionIntent++; const sc=document.getElementById('pj-screen'); if(sc){ sc.remove(); document.body.style.overflow=''; } pjNewOpen=false; pjConfirmDel=null; }
+  renderProjects(); }
+function closeProjects(cancel=true){ if(cancel) transitionIntent++; const sc=document.getElementById('pj-screen'); if(sc){ sc.remove(); document.body.style.overflow=''; } pjNewOpen=false; pjConfirmDel=null; pjInterview=null; }
 function renderProjects(){
   const sc=document.getElementById('pj-screen'); if(!sc) return;
+  if(pjInterview){ if(!sc.querySelector('#pj-interview')) renderInterview(sc); return; }
   const last=STORE.last(), all=STORE.list().filter(p=>!pjPending||p.id!==pjPending.id);
   const names=new Map(all.map(p=>[p.id,p.name]));
   let list=all; if(pjQuery){ const q=pjQuery.toLowerCase(); list=all.filter(p=>(p.name||'').toLowerCase().includes(q)||(p.org||'').toLowerCase().includes(q)); }
@@ -7563,7 +7844,7 @@ function renderProjects(){
 function pjAction(a, id){
   if(a==='open'){ if(id===S.pid){ closeProjects(); return; } openProjectId(id); }
   else if(a==='back') closeProjects();
-  else if(a==='new'){ pjNewOpen=true; renderProjects(); const n=document.getElementById('pj-new-name'); n&&n.focus(); }
+  else if(a==='new') startInterview();
   else if(a==='newno'){ pjNewOpen=false; renderProjects(); }
   else if(a==='upload') pickProjectFile();
   else if(a==='example'){ const d=exampleData(); d.name='Пример — трапезная воскресной школы'; d.example=false; createProject(d,'Открыт пример — это отдельный проект, его можно менять'); }
@@ -7594,7 +7875,7 @@ function openProjMenu(){ const w=document.querySelector('.proj-menu-wrap'); if(!
     ${[['list','Мои проекты'],['new','Новый проект'],['upload','Загрузить проект'],['download','Скачать файл проекта'],['variant','Сделать вариант']].map(([k,t])=>`<button type="button" role="menuitem" data-pm="${k}">${t}</button>`).join('')}`;
   w.appendChild(m); document.getElementById('proj-menu-btn').setAttribute('aria-expanded','true');
   m.querySelectorAll('[data-pm]').forEach(b=>b.addEventListener('click',()=>{ const k=b.dataset.pm; closeProjMenu();
-    if(k==='list') openProjects(); if(k==='new') openProjects({newForm:true}); if(k==='upload') pickProjectFile(); if(k==='download') downloadProject(); if(k==='variant') makeVariant(); }));
+    if(k==='list') openProjects(); if(k==='new') startInterview(); if(k==='upload') pickProjectFile(); if(k==='download') downloadProject(); if(k==='variant') makeVariant(); }));
   m.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeProjMenu(); document.getElementById('proj-menu-btn').focus(); } });
   setTimeout(()=>{ const f=m.querySelector('[data-pm="list"]'); f&&f.focus(); },0); }
 function closeProjMenu(){ const m=document.getElementById('proj-menu'); if(m){ m.remove(); const b=document.getElementById('proj-menu-btn'); b&&b.setAttribute('aria-expanded','false'); } }
