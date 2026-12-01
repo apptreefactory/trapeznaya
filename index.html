@@ -554,7 +554,8 @@ html.set-lock,html.set-lock body{overflow:hidden}
 .interview [hidden]{display:none}
 .brief-panel table{width:100%;border-collapse:collapse}
 .brief-panel th,.brief-panel td{padding:6px 8px 6px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;overflow-wrap:anywhere}
-.brief-panel th{width:46%;font-weight:500}
+.brief-panel th{width:46%;font-weight:500;text-transform:none;letter-spacing:0;font-size:14px}
+@media (min-width:480px){ .interview fieldset:is([data-interview-group="water"],[data-interview-group="sewer"],[data-interview-group="vent"],[data-interview-group="el"],[data-interview-group="gas"],[data-interview-group="meals"]) .seg{grid-template-columns:repeat(3,minmax(0,1fr))} .interview fieldset[data-interview-group="ph"] .seg{grid-template-columns:repeat(2,minmax(0,1fr))} }
 .brief-panel td{white-space:pre-wrap}
 .brief-panel .hint,.brief-panel .btn{margin-top:10px}
 </style>
@@ -1510,10 +1511,10 @@ const BRIEF = {
       {key:'coldOn', label:'Холодильники', project:true, initial:true, options:[[true,'Подобрать'],[false,'Уже есть, не подбирать']]}
     ]},
     {title:'Что известно о помещении?', fields:[
-      {key:'d', label:'Длина кухни, м', project:true, number:true, min:2, max:30},
-      {key:'w', label:'Ширина кухни, м', project:true, number:true, min:2, max:30},
+      {key:'w', label:'Длина кухни, м', project:true, number:true, min:2, max:30},
+      {key:'d', label:'Ширина кухни, м', project:true, number:true, min:2, max:30},
       ...NET_KEYS.map((key,i)=>({key, label:['Вода','Канализация','Вентиляция','Электрика','Газ'][i], project:true, net:true, initial:'unk'})),
-      {key:'kw', label:'Выделено электричества, кВт', project:true, number:true},
+      {key:'kw', label:'Выделено электричества, кВт', project:true, number:true, min:1, max:500},
       {key:'ph', label:'Ввод', project:true, initial:3, options:[[1,'1 фаза'],[3,'3 фазы']]},
       {key:'remark', label:'Что ещё важно знать', textarea:true, max:500}
     ]}
@@ -7774,7 +7775,7 @@ function renderInterview(sc){
   const {index,edit,answers,initial}=pjInterview, {title,intro,fields:all}=BRIEF.steps[index];
   const total=BRIEF.steps.length, last=index===total-1, fields=all.filter(f=>!edit||!f.project);
   const html=fields.map(f=>interviewField(f,title,answers));
-  if(fields[0].key==='d') html.splice(0,2,`<div class="fields">${html.slice(0,2).join('')}</div>`);
+  if(fields[0].key==='w') html.splice(0,2,`<div class="fields">${html.slice(0,2).join('')}</div>`);
   sc.innerHTML=`<div class="pj-in interview"><form id="pj-interview" novalidate>
     <div class="interview-progress"><span id="interview-progress-label">Вопрос ${index+1} из ${total}</span>
       <progress aria-labelledby="interview-progress-label" value="${index+1}" max="${total}"></progress></div>
@@ -7798,6 +7799,7 @@ function renderInterview(sc){
   const button=action=>form.querySelector(`[data-interview="${action}"]`);
   const move=delta=>{ pjInterview.index+=delta; renderInterview(sc); };
   const list=()=>{
+    if(edit){ closeProjects(); document.getElementById('brief-edit')?.focus(); return; }
     pjInterview=null;
     renderProjects();
     sc.scrollTop=0;
@@ -7830,7 +7832,7 @@ function renderInterview(sc){
     if(input.name==='peak') form.querySelector('[data-interview-group="calc"]').hidden=!input.value.trim();
   });
   form.addEventListener('keydown',e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&e.target.matches('input,textarea')){
+    if(e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&e.target.matches('input')){
       e.preventDefault();
       form.requestSubmit();
     }
