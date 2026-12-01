@@ -1,4 +1,4 @@
-<!doctype html><html data-theme="light"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}[role="dialog"] :focus-visible{outline:3px solid var(--steel);outline-offset:2px}
+<!doctype html><html lang="ru" data-theme="light"><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}[role="dialog"] :focus-visible{outline:3px solid var(--steel);outline-offset:2px}
 </style></head><body>
 <title>Кухня трапезной</title>
 <style>
@@ -40,7 +40,7 @@
 :root{
   --paper:#f3f5f1; --sheet:#ffffff; --ink:#1d282d; --ink-2:#56646a; --rule:#d3dad5; --grid:#e8ece8; --grid-2:#cfd7d1;
   --accent:#a3301c; --accent-soft:#f4e3df; --steel:#2e5964; --steel-soft:#e1ecee;
-  --ok:#2d7448; --warn:#a86a0c; --bad:#b2261d; --ok-soft:#e2f0e6; --warn-soft:#f6ecd9; --bad-soft:#f7e1df;
+  --ok:#2d7448; --warn:#975f0b; --bad:#b2261d; --ok-soft:#e2f0e6; --warn-soft:#f6ecd9; --bad-soft:#f7e1df;
   --z-san:#8a5a9e; --z-store:#7d8c97; --z-cold:#3f78b2; --z-raw:#b9852a; --z-hot:#c24f2c; --z-ready:#4c8750; --z-serve:#2b8580; --z-wash:#5868ad;
   --p-gas:#d39a00; --p-sewer:#7a6250; --p-el:#6b6f2a;
   --f-disp:"Alegreya", "PT Serif", Georgia, serif;
@@ -230,6 +230,8 @@ textarea{font:12px/1.4 var(--f-mono);min-height:90px;resize:vertical}
 .notes li.bad{border-left-color:var(--bad);background:var(--bad-soft)}
 .notes li.ok{border-left-color:var(--ok);background:var(--ok-soft)}
 .notes li[data-key]{cursor:pointer}
+.issue-mark{display:inline-flex;width:1.25em;height:1.25em;border-radius:50%;align-items:center;justify-content:center;flex:none;margin-right:.45em;background:var(--issue-color);color:#fff;font-weight:700}
+.issue-level{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .panel .notes{margin:0}
 
 /* список оборудования */
@@ -584,7 +586,7 @@ html.set-lock,html.set-lock body{overflow:hidden}
   <div class="nav-panel" id="nav-panel">
     <div class="save-state" id="save-state" aria-live="polite"></div>
     <div id="steps"></div>
-    <div class="nav-tools"><button type="button" class="btn small" id="set-open" title="Настройки расчёта" aria-label="Настройки расчёта" aria-haspopup="dialog"><span class="set-ic" aria-hidden="true">⚙</span><span class="set-l">Настройки расчёта</span><span id="set-badge"></span></button></div>
+    <div class="nav-tools"><button type="button" class="btn small" id="set-open" title="Настройки расчёта" aria-label="Настройки расчёта" aria-haspopup="dialog"><span class="set-ic" aria-hidden="true">⚙</span><span class="set-l">Настройки расчёта</span><span id="set-badge"></span></button><button type="button" class="btn small" id="ready-open" aria-haspopup="dialog">Готовность <span id="ready-badge" class="sbadge bad" hidden></span></button></div>
   </div>
 </nav>
 <main class="wrap" id="main"></main>
@@ -3475,13 +3477,17 @@ const STORE=(()=>{
       try { return await navigator.locks.request('trapeznaya:storage', {mode:'exclusive'}, fn); }
       catch(e){ return {ok:false,error:'other'}; }
     },
-    async save(id, data, summary, expected, valid){
+    async save(id, data, summary, expected, valid, copyChanges=0){
+      requestPersistentStorage();
       return st.locked(()=>{
         if(valid && !valid()) return {ok:false,error:'cancelled'};
         let written;
         try { if(localStorage.getItem(PK+id)!==expected) return {ok:false,error:'conflict'};
-          const txt=typeof data==='string'?data:JSON.stringify(data); localStorage.setItem(PK+id,txt); written=txt;
-          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), row=Object.assign({},i>=0?ix[i]:{},summary||{},{id});
+          const txt=typeof data==='string'?data:JSON.stringify(data);
+          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), previous=ix[i], row={...previous,...summary,id};
+          row.copyChanges=(previous?.copyChanges||0)+copyChanges;
+          row.copyChangedAt=row.copyChangedAt||previous?.updatedAt||row.createdAt;
+          localStorage.setItem(PK+id,txt); written=txt;
           if(i>=0) ix[i]=row; else ix.push(row); localStorage.setItem(IX,JSON.stringify(ix));
           return {ok:true,written};
         } catch(e){ return {ok:false,error:isQuota(e)?'quota':'other',written}; }
@@ -3511,6 +3517,28 @@ const STORE=(()=>{
   };
   return st;
 })();
+const COPY_DAY=24*60*60*1000, STORAGE_LIMIT=10000000;
+const copyLaterKey=id=>'trapeznaya:copy-later:'+id;
+let persistRequested=false, persistentStorage=null;
+async function requestPersistentStorage(){
+  try{
+    if(persistRequested || !navigator.userActivation?.hasBeenActive) return;
+    persistRequested=true;
+    const storage=navigator.storage;
+    if(typeof storage?.persist==='function') persistentStorage=await storage.persist();
+  }catch(e){}
+  updatePersistenceStatus();
+}
+function storageUsed(){
+  try{
+    let chars=0;
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(key?.startsWith('trapeznaya')) chars+=key.length+(localStorage.getItem(key)||'').length;
+    }
+    return chars*2;
+  }catch(e){ return null; }
+}
 function newPid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
 function ensureIds(o, id){ o.pid=o.pid||id||newPid(); const now=new Date().toISOString(); o.createdAt=o.createdAt||now; o.variantOf=o.variantOf||null; return o; }
 function projectSummary(){ let kw=null, total=null; try{ if(P&&P.power) kw=Math.round(P.power.demand*10)/10; }catch(e){} try{ if(P) total=Math.round(costCalc().total); }catch(e){}
@@ -3583,18 +3611,24 @@ function migrate(o){
 let savedRaw=S.pid?STORE.raw(S.pid):null;
 let saveInfo={ok:true, at:null, err:null};
 let saveQueue=Promise.resolve(), savePending=0, projectEpoch=0, transitionIntent=0;
+let copyChanges=0, savedCopyChanges=0, copyChangedAt=null;
 function save(){
   if(!S||!S.pid) return Promise.resolve(true);
   const state=S, epoch=projectEpoch, id=S.pid, data=JSON.parse(JSON.stringify(S)), snapshot=snap();
   data.updatedAt=new Date().toISOString();
-  const summary={...projectSummary(),updatedAt:data.updatedAt};
+  const summary={...projectSummary(),updatedAt:data.updatedAt}, changes=copyChanges;
+  if(copyChangedAt) summary.copyChangedAt=copyChangedAt;
   savePending++; saveInfo={...saveInfo,ok:false,err:'pending'}; if(typeof updSaveState==='function') updSaveState();
   const task=saveQueue.then(async()=>{
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
-    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id);
+    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id,changes-savedCopyChanges);
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
     if(r.written!==undefined) savedRaw=r.written;
-    if(r.ok) { S.updatedAt=data.updatedAt; STORE.setLast(id); }
+    if(r.ok) {
+      savedCopyChanges=changes;
+      if(copyChangedAt===summary.copyChangedAt) copyChangedAt=null;
+      S.updatedAt=data.updatedAt; STORE.setLast(id);
+    }
     // Более свежие изменения или другая запланированная запись ещё не сохранены.
     const current=snap()===snapshot;
     const complete=r.ok&&current&&savePending===1;
@@ -3616,10 +3650,12 @@ function commit(separate=false){
   const now=snap();
   if(lastSnap!==null && now!==lastSnap){
     if(separate===true || Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=separate===true?0:Date.now(); }
+    if(S.pid){ copyChanges++; copyChangedAt=new Date().toISOString(); }
     else lastPush=Date.now();
   }
   lastSnap=now; save(); updUndo(); }
 function restoreSnap(t){ const cur=S.cur, o=JSON.parse(t); S=prepare(o); if(S.rooms.some(r=>r.id===cur)) S.cur=cur; lastSnap=snap(); lastPush=0;
+  if(S.pid) copyChangedAt=new Date().toISOString();
   sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmReset=false; confirmRoomDel=false; rpOpen=rpOpen&&step===1&&S.rooms.some(r=>r.id===cur); confirmArrange=false; heatRecOpen=false; heatRecErr=false; save(); render(); updUndo(); }
 function doUndo(){ if(!undoStack.length) return; redoStack.push(snap()); if(redoStack.length>HIST_MAX) redoStack.shift(); restoreSnap(undoStack.pop()); toast('Действие отменено'); }
 function doRedo(){ if(!redoStack.length) return; undoStack.push(snap()); if(undoStack.length>HIST_MAX) undoStack.shift(); restoreSnap(redoStack.pop()); toast('Действие повторено'); }
@@ -3682,7 +3718,32 @@ function stepIss(){ if(P.iss) return P.iss;
 // ошибки полей на открытом шаге (значение не применено) — живые, из разметки
 function liveFieldErrs(){ return [...main.querySelectorAll('[aria-invalid="true"]')].filter(el=>el.id!=='kwmax').map(el=>{ const n=el.getAttribute('aria-describedby'), d=n&&document.getElementById(n); return {t:'bad', m:(d&&d.textContent)||'Поле заполнено неверно'}; }); }
 function stepCount(i){ const r=stepIss()[i]||{bad:0,warn:0,list:[]}; if(i!==step) return r; const lv=liveFieldErrs(); return lv.length?{bad:r.bad+lv.length, warn:r.warn, list:[...lv,...r.list]}:r; }
-function issWords(r){ const p=[]; if(r.bad) p.push(`${r.bad} ${plural(r.bad,'ошибка','ошибки','ошибок')}`); if(r.warn) p.push(`${r.warn} ${plural(r.warn,'замечание','замечания','замечаний')}`); return p.join(', '); }
+const LEVELS={
+  bad:{label:'Ошибка', mark:'!', color:'var(--bad)'},
+  warn:{label:'Проверьте', mark:'?', color:'var(--warn)'},
+  info:{label:'Совет', mark:'i', color:'var(--steel)'}
+};
+function errorWords(n){ return `${n} ${plural(n,'ошибка','ошибки','ошибок')}`; }
+function issWords(r){ const p=[]; if(r.bad) p.push(errorWords(r.bad)); if(r.warn) p.push(`${r.warn} проверьте`); return p.join(', '); }
+
+function readiness(){
+  const issues=stepIss(), out=[], seen=new Set(), many=S.rooms.length>1;
+  const add=n=>{ if(!seen.has(n.m)){ seen.add(n.m); out.push(n); } };
+  issues.forEach(({list},step)=>list.forEach(n=>{
+    const match=n.room&&issues.lay[n.room].find(i=>i.key&&i.t===n.t&&(many?`«${roomName(S,n.room)}»: `:'')+i.m===n.m);
+    add({...n, step, ...(match?{key:match.key}:{})});
+  }));
+  if(!(S.people>0)) add({t:'bad', m:'Не указано число людей за трапезой', step:0});
+  if(!(S.meals>0)) add({t:'bad', m:'Не указано число трапез в день', step:0});
+  if(!HEAT.some(h=>h.main&&S.heat[h.k]?.on) && !issues[0].list.some(n=>n.t==='bad'&&n.m.startsWith('На кухне нет основного теплового оборудования.')))
+    add({t:'bad', m:'Не включено основное тепловое оборудование', step:0});
+  for(const r of S.rooms) if(!roomGeom(S,r).openings.some(o=>o.type==='door'))
+    add({t:'bad', m:`Помещение «${r.name}»: нет двери`, step:1, room:r.id});
+  for(const {label} of netsUnknown(S)) add({t:'warn', m:`${label}: неизвестно, есть ли подключение`, step:2});
+  if(resEff(S).A==null) add({t:'info', m:'Мощность не указана: её можно узнать из договора электроснабжения', step:2});
+  return out;
+}
+function readinessCounts(list){ const counts={bad:0,warn:0,info:0}; for(const n of list) counts[n.t]++; return counts; }
 
 function roomUnits(id){ return P.units.filter(u=>P.roomOf[u.key]===id); }
 function curUnits(){ return roomUnits(S.room.id); }
@@ -3699,6 +3760,8 @@ function renderNav(){ navDirty=false; document.getElementById('steps').innerHTML
     if(i===step) document.getElementById('nav-cur').innerHTML=`<span class="nav-title">${label}</span>${badge}`;
     return `<button type="button" data-step="${i}" ${i===step?'aria-current="page"':''}${w?` title="${esc(tip)}" aria-label="${esc(`${i<8?(i+1)+'. ':''}${n}: ${w}`)}"`:''}><span>${label}</span>${badge}</button>`;
   }).join('');
+  const badge=document.getElementById('ready-badge'), bad=P?readinessCounts(readiness()).bad:0;
+  badge.textContent=bad||''; badge.hidden=!bad;
 }
 const navSteps=document.querySelector('nav.steps'), navWide=matchMedia('(min-width:1140px)');
 const navOpen=document.getElementById('nav-open'), navBack=document.getElementById('nav-back');
@@ -3783,7 +3846,11 @@ function meters(){
     <div class="meter"><div class="top"><span class="lbl">Закупка оборудования</span><span class="v">${fmt0(buy/1000)}<small> тыс. ₽</small></span></div><span class="state muted">${[...P.items,...insertItems()].filter(i=>i.src==='buy').reduce((s,i)=>s+i.qty,0)} ед. купить · ${P.items.filter(i=>i.src==='have').reduce((s,i)=>s+i.qty,0)} ед. имеется</span></div>
   </div>`;
 }
-function notesHtml(list){ return list.length?`<ul class="notes">${list.map(n=>`<li class="${n.t}" ${n.key?`data-key="${esc(n.key)}"`:''}>${esc(n.m)}${n.set!=null?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-set="${esc(n.set)}">Открыть в «Настройках расчёта»</button></div>`:''}${n.go!=null&&n.go!==step?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-go="${n.go}">Перейти к шагу «${STEP_NAMES[n.go]}»</button></div>`:''}</li>`).join('')}</ul>`:''; }
+function issueMark(level, css='issue-mark'){
+  const l=LEVELS[level];
+  return l?`<span class="${css}" style="--issue-color:${l.color}" aria-hidden="true">${l.mark}</span><span class="issue-level">${l.label}: </span>`:'';
+}
+function notesHtml(list){ return list.length?`<ul class="notes">${list.map(n=>`<li class="${n.t}" ${n.key?`data-key="${esc(n.key)}"`:''}>${issueMark(n.t)}${esc(n.m)}${n.set!=null?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-set="${esc(n.set)}">Открыть в «Настройках расчёта»</button></div>`:''}${n.go!=null&&n.go!==step?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-go="${n.go}">Перейти к шагу «${STEP_NAMES[n.go]}»</button></div>`:''}</li>`).join('')}</ul>`:''; }
 
 /* ---------- связи между помещениями ---------- */
 const LINK_EXT={hall:'Трапезная', street:'Улица, загрузка'};
@@ -5734,7 +5801,7 @@ const KH='R — повернуть · Del — в резерв · Esc — сня�
 // подсказка с клавишами — только там, где есть мышь или тачпад
 function finePointer(){ try{ return matchMedia('(pointer: fine)').matches && !isTouch(); }catch(e){ return false; } }
 // список замечаний проверки плана одного помещения
-function planCheckList(iss){ return iss.filter(i=>i.t!=='info').length?notesHtml(iss):`<ul class="notes"><li class="ok">Наложений, перекрытых рабочих зон, дверей и узких проходов не найдено.</li>${iss.map(i=>`<li class="info">${esc(i.m)}</li>`).join('')}</ul>`; }
+function planCheckList(iss){ return iss.some(i=>i.t!=='info')?notesHtml(iss):notesHtml([{t:'ok',m:'Наложений, перекрытых рабочих зон, дверей и узких проходов не найдено.'}, ...iss]); }
 function stepPlan(){
   planMode='equip';   // режимы «Стены» и «Подключения» на этом шаге заменены ссылками на шаги 2 и 3
   const head=`${stepHead('План расстановки', `${planMode==='equip'?'Перетаскивайте оборудование пальцем или мышью. Толстая линия — фронт обслуживания, крупный пунктир вокруг теплового — вытяжной зонт, мелкий пунктир — настенное. Размеры — в миллиметрах. <button type="button" class="linkish" data-goto="1">Изменить стены →</button> · <button type="button" class="linkish" data-goto="2">Изменить подключения →</button>':planMode==='room'?'Стены: двери, окна, выступы. Оборудование показано бледно.':'Точки подключения. Оборудование показано бледно.'}`)}`;
@@ -6636,10 +6703,12 @@ REPORT.register({ id:'title', title:'Титульный лист', group:'Общ
       {t:'pagebreak'} ]; } });
 
 REPORT.register({ id:'summary', title:'Сводка замечаний', group:'Общее', order:200, audience:['full','electric','plumbing','vent','gas'],
-  build(ctx){ const all=ctx.issues(), G=(lv)=>all.filter(i=>lv.includes(i.level));
+  build(ctx){ const all=ctx.issues(), seen=new Set(all.map(i=>i.text));
+    for(const n of readiness()) if(!seen.has(n.m)){ seen.add(n.m); all.push({level:n.t, text:n.m}); }
     const out=[{t:'h1', text:'Информация по проекту'}, ...reportSummaryBlocks(ctx), ...(ctx.meta.note?[{t:'h3',text:'Примечание'},{t:'p',text:ctx.meta.note}]:[])];
     const sec=(title,list,empty)=>{ out.push({t:'h3', text:title}); out.push(list.length?{t:'notes', items:list}:{t:'p', text:empty, muted:true}); };
-    sec('Требует решения', G(['bad']), 'Нет.'); sec('Проверить', G(['warn']), 'Нет.'); sec('Справочно', G(['info','ok']), 'Нет.');
+    for(const [level,{label}] of Object.entries(LEVELS)) sec(label, all.filter(i=>i.level===level), 'Нет.');
+    const ok=all.filter(i=>i.level==='ok'); if(ok.length) sec('Справочно', ok, 'Нет.');
     const q=openQuestions(); out.push({t:'h3', text:'Открытые вопросы'}); out.push(q.length?{t:'notes', items:q.map(t=>({level:'info', text:t}))}:{t:'p', text:'Данных достаточно.', muted:true});
     return out; } });
 
@@ -6900,7 +6969,7 @@ function reportFileName(){ const d=new Date(), pad=n=>String(n).padStart(2,'0');
 
 /* ================= Рендер 1: предпросмотр в HTML (листы A4) ================= */
 const PAGE_MM={portrait:{w:210,h:297}, landscape:{w:297,h:210}}, PAGE_M={l:16, r:16, t:18, b:16};
-const LEVEL_MARK={bad:'!', warn:'?', info:'i', ok:'+'}, CHECK_MARK={ok:'+', bad:'!', man:'?'};
+const CHECK_MARK={ok:'+', bad:'!', man:'?'};
 function htmlFonts(svg){ return svg; }
 function blockHtml(b){
   const e=esc;
@@ -6909,7 +6978,7 @@ function blockHtml(b){
     case 'p': return `<p class="rp-p${b.muted?' muted':''}">${e(b.text)}</p>`;
     case 'kv': { const c=b.cols===2?2:1; return `<div class="rp-kv c${c}">${b.rows.map(r=>`<span class="k">${e(r[0])}</span><span class="v">${e(r[1])}</span>`).join('')}</div>`; }
     case 'table': return tableHtml(b, b.rows, true);
-    case 'notes': return `<ul class="rp-notes">${b.items.map(i=>`<li class="${i.level}"><span class="mk">${LEVEL_MARK[i.level]||'i'}</span><span>${e(i.text)}</span></li>`).join('')}</ul>`;
+    case 'notes': return `<ul class="rp-notes">${b.items.map(i=>`<li class="${i.level}">${issueMark(i.level,'mk')||'<span class="mk">+</span>'}<span>${e(i.text)}</span></li>`).join('')}</ul>`;
     case 'checklist': return `<ul class="rp-notes rp-check">${b.items.map(i=>`<li class="${i.state==='ok'?'ok':i.state==='bad'?'bad':'info'}"><span class="mk">${CHECK_MARK[i.state]}</span><span>${e(i.text)}</span></li>`).join('')}</ul>`;
     case 'sign': return `<div class="rp-sign">${b.rows.map(r=>`<div><span>${e(r)}</span><i></i><span class="d">подпись</span><i class="sh"></i><span class="d">дата</span></div>`).join('')}</div>`;
   }
@@ -6998,7 +7067,8 @@ const REPORT_CSS=`
 .rp-notes{list-style:none;margin:0 0 2.5mm;padding:0;display:flex;flex-direction:column;gap:1.2mm}
 .rp-notes li{display:grid;grid-template-columns:5mm minmax(0,1fr);gap:2mm;align-items:start}
 .rp-notes .mk{display:inline-flex;width:4.2mm;height:4.2mm;border-radius:50%;align-items:center;justify-content:center;font-weight:700;font-size:7.5pt;color:#fff;background:#2e5964}
-.rp-notes .bad .mk{background:#b2261d}.rp-notes .warn .mk{background:#a86a0c}.rp-notes .ok .mk{background:#2d7448}
+.rp-notes .mk{background:var(--issue-color,#2e5964)}
+.rp-check .bad .mk{background:#b2261d}.rp-notes .ok .mk{background:#2d7448}
 .rp-mono .rp-page{filter:grayscale(1)}
 .rp-mono .rp-notes .mk{background:#fff!important;color:#1a1a1a;border:.3mm solid #1a1a1a}
 .rp-sign div{display:grid;grid-template-columns:48mm minmax(0,1fr) 14mm 32mm 10mm;gap:2mm;align-items:end;margin:9mm 0 0}
@@ -7031,6 +7101,8 @@ async function buildReportPdf(options){
   const D=buildReportDoc(options), mono=D.mono;
   const C={ink:hex(mono?'#252525':'#172d38'), ink2:hex(mono?'#666666':'#5b6a73'), rule:hex(mono?'#dddddd':'#dce4e5'), head:mono?[235,235,235]:hex('#e7eeee'), foot:mono?[245,245,245]:hex('#f2f6f5'),
     lv:{bad:hex(mono?'#1a1a1a':'#b2261d'), warn:hex(mono?'#1a1a1a':'#a86a0c'), info:hex(mono?'#1a1a1a':'#2e5964'), ok:hex(mono?'#1a1a1a':'#2d7448')}};
+  const theme=getComputedStyle(document.documentElement);
+  const issueColors=Object.fromEntries(Object.entries(LEVELS).map(([level,{color}])=>[level,hex(theme.getPropertyValue(color.slice(4,-1)).trim())]));
   const {jsPDF}=window.jspdf, doc=new jsPDF({unit:'mm', format:'a4', orientation:'portrait', compress:true});
   PDF_FONTS.forEach(([url,fam,sty],i)=>{ const f=url.split('/').pop(); doc.addFileToVFS(f,fonts[i]); doc.addFont(f,fam,sty); });
   doc.setFont('IBMPlexSans','normal');
@@ -7075,9 +7147,9 @@ async function buildReportPdf(options){
     styles:{font:'IBMPlexSans', fontSize:9.3, cellPadding:{top:2,bottom:2,left:2,right:2}, textColor:C.ink, lineColor:C.rule, lineWidth:0.2, overflow:'linebreak', valign:'top'},
     headStyles:{fontStyle:'bold', fillColor:C.head, textColor:C.ink}, footStyles:{fontStyle:'bold', fillColor:C.foot, textColor:C.ink},
     alternateRowStyles:{fillColor:C.foot}, showHead:'everyPage', showFoot:'lastPage', theme:'grid', rowPageBreak:'avoid'}, extra);
-  const drawMarks=(items,markOf,levelOf)=>{ const d=dims(); for(const it of items){
+  const drawMarks=(items,markOf,levelOf,colors=C.lv)=>{ const d=dims(); for(const it of items){
     doc.setFont('IBMPlexSans','normal'); doc.setFontSize(9); const lines=doc.splitTextToSize(it.text, d.R-d.L-7), h=Math.max(4.6, lines.length*lh(9));
-    ensure(h+1.2); const col=C.lv[levelOf(it)]||C.lv.info, cx=d.L+2.1, cy=y+2.1;
+    ensure(h+1.2); const col=colors[levelOf(it)]||C.lv[levelOf(it)]||C.lv.info, cx=d.L+2.1, cy=y+2.1;
     if(mono){ doc.setDrawColor(...C.ink); doc.setLineWidth(0.3); doc.setFillColor(255,255,255); doc.circle(cx,cy,2.05,'FD'); doc.setTextColor(...C.ink); }
     else { doc.setFillColor(...col); doc.circle(cx,cy,2.05,'F'); doc.setTextColor(255,255,255); }
     doc.setFont('IBMPlexSans','bold'); doc.setFontSize(7.5); doc.text(markOf(it), cx, cy+0.05, {align:'center', baseline:'middle'});
@@ -7125,7 +7197,7 @@ async function buildReportPdf(options){
         if(cut){doc.autoTable(opts(body.slice(0,cut),undefined));y=doc.lastAutoTable.finalY+2;fresh=false;page(orient);doc.autoTable(opts(body.slice(cut),b.foot||undefined));}
         else doc.autoTable(opts(body,b.foot||undefined));
         y=doc.lastAutoTable.finalY+2; fresh=false; if(b.note) text(b.note,{size:8, color:C.ink2, gapAfter:2.5}); }
-      else if(b.t==='notes') drawMarks(b.items, it=>LEVEL_MARK[it.level]||'i', it=>it.level);
+      else if(b.t==='notes') drawMarks(b.items, it=>LEVELS[it.level]?.mark||'+', it=>it.level, mono?C.lv:issueColors);
       else if(b.t==='checklist') drawMarks(b.items, it=>CHECK_MARK[it.state], it=>it.state==='ok'?'ok':it.state==='bad'?'bad':'info');
       else if(b.t==='sign'){ for(const r of b.rows){ ensure(14); y+=8; const L=d.L; doc.setFont('IBMPlexSans','normal'); doc.setFontSize(9.5); doc.setTextColor(...C.ink); doc.text(r, L, y, {baseline:'bottom'});
           doc.setDrawColor(...C.ink); doc.setLineWidth(0.25); doc.line(L+52, y, L+112, y); doc.line(L+128, y, L+168, y);
@@ -7191,6 +7263,13 @@ const REPORT_UI_CSS=`
 .rep-preset .seg button{min-height:40px}
 .rep-count{font:500 14px var(--f-body);color:var(--ink-2)}
 .rep-warn{border-left:3px solid var(--bad);background:var(--bad-soft);padding:8px 11px;border-radius:var(--r);font-size:14px}
+.rep-warn.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.rep-warn p{margin:0 0 6px}
+#ready-badge[hidden]{display:none}
+#ready-ov h3{margin:0 0 6px}
+#ready-ov .notes{margin:0}
+#ready-ov .notes li{padding:0}
+#ready-ov .notes button{display:flex;align-items:flex-start;width:100%;min-height:44px;padding:8px 11px;border:0;border-radius:var(--r);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .rep-prog{font:500 14px var(--f-mono);color:var(--steel);min-height:20px}
 .rep-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rep-btns .btn{min-height:44px}
@@ -7211,18 +7290,46 @@ function updRepDl(){ document.querySelectorAll('[data-rep-dl]').forEach(b=>{ b.d
 let repBusy=false, repPagesEst=0;
 function repEstimate(){ const host=document.createElement('div'); host.className='rep-measure'+(reportState().mono?' rp-mono':''); document.body.appendChild(host);
   try{ const D=buildReportDoc(); return paginateHtml(D, host).length; } finally{ host.remove(); } }
-function badCount(){ return allIssues().filter(i=>i.level==='bad').length; }
+function openReadiness(){
+  if(document.getElementById('ready-ov')) return;
+  const list=readiness(), {bad,warn,info}=readinessCounts(list);
+  const ov=document.createElement('div'); ov.className='rep-ov'; ov.id='ready-ov';
+  ov.innerHTML=`<div class="rep-dlg" role="dialog" aria-modal="true" aria-labelledby="ready-h">
+    <div class="rep-top"><h2 id="ready-h">Готовность к заданию</h2><button class="rep-x" type="button" id="ready-close" aria-label="Закрыть готовность">×</button></div>
+    <div>Ошибок: ${bad} · Проверьте: ${warn} · Советов: ${info}</div>
+    ${list.length?STEP_NAMES.map((name,i)=>{
+      const rows=list.map((n,j)=>n.step===i?`<li class="${n.t}"><button type="button" data-ready-index="${j}">${issueMark(n.t)}<span>${esc(n.m)}</span></button></li>`:'').join('');
+      return rows?`<section><h3>${name}</h3><ul class="notes">${rows}</ul></section>`:'';
+    }).join(''):'<div>Всё готово: замечаний нет</div>'}</div>`;
+  rememberModalFocus(ov); document.body.appendChild(ov);
+  const close=()=>removeModal(ov), button=ov.querySelector('#ready-close');
+  button.addEventListener('click',close); button.focus();
+  ov.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+  ov.addEventListener('click',e=>{
+    if(e.target===ov){ close(); return; }
+    const row=e.target.closest('[data-ready-index]'); if(!row) return;
+    const {step,room,key}=list[row.dataset.readyIndex];
+    close(); if(room) S.cur=room;
+    go(step);
+    if(step===5 && key) focusNote(key);
+    else if(step===5 && room && planUnified()) zoomToRoom(room);
+  });
+}
+document.getElementById('ready-open').addEventListener('click',e=>{
+  e.currentTarget.focus(); closeNav(true); openReadiness();
+});
 function openReport(){
   const r=reportState(); closeReport();
   const ctx=reportCtx({mono:r.mono});
   const avail=REPORT.sections.filter(s=>!s.always && (()=>{ try{ return s.available(ctx); }catch(e){ return false; } })());
   const on=id=>sectionOn(id);
   const groups=REPORT.groups.map(g=>[g, avail.filter(s=>s.group===g)]).filter(x=>x[1].length);
-  const bad=badCount(), m=r.meta;
+  const {bad,warn}=readinessCounts(readiness()), m=r.meta;
   const ov=document.createElement('div'); ov.className='rep-ov'; ov.id='rep-ov';
   ov.innerHTML=`<div class="rep-dlg" role="dialog" aria-modal="true" aria-labelledby="rep-h">
     <div class="rep-top"><h2 id="rep-h">Задание на кухню трапезной</h2><button class="rep-x" type="button" id="rep-close" aria-label="Закрыть окно выгрузки">✕</button></div>
-    ${bad?`<div class="rep-warn">В проекте ${bad} ${plural(bad,'нерешённое замечание','нерешённых замечания','нерешённых замечаний')} — ${bad===1?'оно будет':'они будут'} в разделе «Сводка».</div>`:''}
+    ${bad||warn?`<div class="rep-warn ${bad?'bad':'warn'}" id="rep-warn"><p>${errorWords(bad)}, ${warn} проверьте</p>
+      <div class="rep-btns"><button class="btn tap" type="button" id="rep-fix">Исправить</button><button class="btn tap" type="button" id="rep-anyway">Выгрузить всё равно</button></div></div>`:''}
     <fieldset><legend>Титульный лист</legend><div class="fields">
       <label class="field"><span>Приход или монастырь</span><input type="text" data-meta="parish" value="${esc(m.parish)}" placeholder="Например, храм Покрова Пресвятой Богородицы"></label>
       <label class="field"><span>Адрес</span><input type="text" data-meta="address" value="${esc(m.address)}"></label>
@@ -7244,6 +7351,8 @@ function openReport(){
   ov.addEventListener('click',e=>{ if(e.target===ov) closeReport(); });
   ov.addEventListener('keydown',e=>{ if(e.key==='Escape') closeReport(); });
   document.getElementById('rep-close').addEventListener('click',closeReport);
+  ov.querySelector('#rep-fix')?.addEventListener('click',()=>{ closeReport(); openReadiness(); });
+  ov.querySelector('#rep-anyway')?.addEventListener('click',()=>{ ov.querySelector('#rep-warn').hidden=true; ov.querySelector('#rep-dl').focus(); });
   ov.querySelectorAll('[data-meta]').forEach(el=>el.addEventListener('input',()=>{ r.meta[el.dataset.meta]=el.value; touch(); }));
   segBind(dlg,(k,v)=>{ if(k!=='rep-preset') return; r.preset=v; r.sections=presetSections(v); ov.querySelectorAll('[data-sec]').forEach(cb=>cb.checked=!!r.sections[cb.dataset.sec]); document.getElementById('rep-custom').hidden=true; touch(); recount(); });
   ov.querySelectorAll('[data-sec]').forEach(cb=>cb.addEventListener('change',()=>{ if(r.preset!=='custom'){ r.sections=presetSections(r.preset); r.preset='custom'; }
@@ -7300,7 +7409,7 @@ function closePreview(){ removeModal(document.getElementById('rep-prev')); }
 (function(){ const g=document.querySelector('nav.steps .nav-tools'); if(!g) return;
   const b=document.createElement('button'); b.type='button'; b.className='btn small'; b.id='rep-open'; b.title='Задание на кухню в PDF'; b.setAttribute('aria-label','Задание на кухню в PDF');
   b.innerHTML='<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style="flex:0 0 auto"><path d="M2 1h7l3 3v11H2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8h5M4.5 10.5h5M4.5 13h3" stroke="currentColor" stroke-width="1.2"/></svg> <span>Задание PDF</span>';
-  g.appendChild(b); b.addEventListener('click',()=>{ closeNav(true); openReport(); }); })();
+  g.appendChild(b); b.addEventListener('click',()=>{ b.focus(); closeNav(true); openReport(); }); })();
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-open-report]'); if(b) openReport(); });
 
 </script>
@@ -7385,7 +7494,9 @@ function updSaveState(){ const el=document.getElementById('save-state'); if(!el)
   navOpen.classList.toggle('bad',bad);
   navOpen.setAttribute('aria-label',bad?'Меню шагов, проект не сохранён':'Меню шагов');
   updStoreBar(); }
+let copyReminderTimer;
 function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar) return; let h='';
+  clearTimeout(copyReminderTimer);
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+= saveInfo.err==='locks'
     ? `<div role="alert"><span>Безопасное сохранение недоступно: браузер не поддерживает блокировки. Скачайте проект файлом.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`
     : saveInfo.err==='conflict'
@@ -7395,13 +7506,35 @@ function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar)
     : `<div role="alert"><span>Не удалось сохранить проект в этом браузере. Скачайте его файлом, чтобы не потерять.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`;
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+=`<button class="btn small tap" type="button" id="pj-save-retry">Повторить сохранение</button>`;
   if(otherTabChange) h+=`<div class="info" role="status"><span>Проект изменён в другой вкладке.</span><button class="btn small tap" type="button" id="pj-reload">Загрузить ту версию</button><button class="btn small tap" type="button" id="pj-reload-no">Оставить эту</button></div>`;
+  const project=S.pid&&STORE.meta(S.pid);
+  if(project){
+    const unsavedChanges=copyChanges-savedCopyChanges;
+    project.copyChanges=(project.copyChanges||0)+unsavedChanges;
+    if(copyChangedAt) project.copyChangedAt=copyChangedAt;
+    let later=0;
+    try{ later=Number(localStorage.getItem(copyLaterKey(S.pid)))||0; }catch(e){}
+    if(staleCopy(project) && Date.now()>=later){
+      h+=`<div class="info" role="status"><span>Скачайте копию проекта</span><button class="btn small tap" type="button" data-proj="download">Скачать копию</button><button class="btn small tap" type="button" id="pj-copy-later">Позже</button></div>`;
+    }else{
+      const delay=Math.max(copyReminderAt(project),later)-Date.now();
+      if(Number.isFinite(delay) && delay>0) copyReminderTimer=setTimeout(updStoreBar,Math.min(delay,2147483647));
+    }
+  }
   bar.innerHTML=h; bar.hidden=!h;
+  const later=document.getElementById('pj-copy-later');
+  if(later) later.addEventListener('click',()=>{
+    try{ localStorage.setItem(copyLaterKey(S.pid),String(Date.now()+COPY_DAY)); }catch(e){}
+    updStoreBar();
+  });
   const retry=document.getElementById('pj-save-retry'); retry&&retry.addEventListener('click',()=>save());
   const r=document.getElementById('pj-reload'); r&&r.addEventListener('click',()=>{ otherTabChange=false; const raw=STORE.raw(S.pid), d=raw&&JSON.parse(raw); if(d) openProjectData(d,{expectedRaw:raw,keepStep:true, msg:'Загружена версия из другой вкладки'}); else updStoreBar(); });
   const n=document.getElementById('pj-reload-no'); n&&n.addEventListener('click',()=>{ otherTabChange=false; updStoreBar(); }); }
-window.addEventListener('storage',e=>{ if(!S.pid) return;
-  if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw){ otherTabChange=true; updStoreBar(); }
-  if(e.key===STORE.IX && document.getElementById('pj-screen')) renderProjects(); });
+window.addEventListener('storage',e=>{
+  if(S.pid){
+    if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw) otherTabChange=true;
+    if(e.key===null || e.key===STORE.PK+S.pid || e.key===STORE.IX || e.key===copyLaterKey(S.pid)) updStoreBar();
+  }
+  if((e.key===null || e.key.startsWith('trapeznaya')) && document.getElementById('pj-screen')) renderProjects(); });
 
 /* ---- открыть проект ---- */
 function resetUiState(){ planRebuilt=false; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmRoomDel=false; rpOpen=false; confirmArrange=false; otherTabChange=false; }
@@ -7442,7 +7575,9 @@ async function openProjectData(data, opts){
   let targetRaw=Object.prototype.hasOwnProperty.call(opts,'expectedRaw')?opts.expectedRaw:STORE.raw(m.pid);
   if(opts.persist){
     m.updatedAt=new Date().toISOString();
-    const result=await STORE.save(m.pid,m,{name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null},targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
+    const summary={name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null};
+    if(targetRaw) summary.copyChangedAt=m.updatedAt;
+    const result=await STORE.save(m.pid,m,summary,targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
     if(intent!==transitionIntent||S!==prior||epoch!==projectEpoch) return;
     if(result.error==='cancelled' && snap()!==beforeTarget) return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     if(!result.ok){
@@ -7458,7 +7593,7 @@ async function openProjectData(data, opts){
       return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     }
   }
-  savedRaw=targetRaw; S=m; projectEpoch++; resetUiState();
+  savedRaw=targetRaw; S=m; projectEpoch++; copyChanges=savedCopyChanges=0; copyChangedAt=null; resetUiState();
   undoStack=[]; redoStack=[]; lastPush=0;
   if(!opts.keepStep) step=0;
   render(); lastSnap=snap(); updUndo();
@@ -7525,7 +7660,8 @@ function downloadProjectInBrowser(text, name){
   }
 }
 async function downloadProject(id){
-  let data; if(!id || id===S.pid){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
+  const active=!id || id===S.pid, epoch=projectEpoch, changes=copyChanges;
+  let data; if(active){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
   if(!data){ toast('Проект не найден'); return; }
   const text=projectFile(data), name=projectFileName(data);
   try{ downloadProjectInBrowser(text,name); }catch(e){ showJsonFallback(text,name); return; }
@@ -7533,8 +7669,17 @@ async function downloadProject(id){
   toast('Скачивание файла проекта начато');
   // Ошибка локальной отметки не означает ошибку уже выданного файла.
   try{
-    if(id){ await saveQueue; const result=await STORE.mark(id,{exportedAt});
-      if(!result||!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось'); }
+    if(id){
+      const marked=saveQueue.then(async()=>{
+        const result=await STORE.mark(id,{exportedAt,copyChanges:0});
+        if(result.ok && active && projectEpoch===epoch) savedCopyChanges=changes;
+        return result;
+      });
+      saveQueue=marked.then(()=>{},()=>{});
+      const result=await marked;
+      if(!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось');
+      updStoreBar();
+    }
     if(document.getElementById('pj-screen')) renderProjects();
   }catch(e){ toast('Скачивание файла проекта начато; отметку о копии в браузере обновить не удалось'); }
 }
@@ -7968,7 +8113,17 @@ function renderInterview(sc){
   sc.scrollTop=0;
   heading.focus({preventScroll:true});
 }
-function staleCopy(p){ if(!p.exportedAt) return true; const e=new Date(p.exportedAt), u=new Date(p.updatedAt||0); return u>e && (Date.now()-e)>3*24*3600*1000; }
+function copyReminderAt(p){
+  if(p.copyChanges>=30) return 0;
+  const base=Date.parse(p.exportedAt||p.createdAt), changed=Date.parse(p.copyChangedAt||p.updatedAt);
+  return changed>base || (changed===base && p.copyChanges>0) ? base+7*COPY_DAY+1 : Infinity;
+}
+function staleCopy(p){ return Date.now()>=copyReminderAt(p); }
+function updatePersistenceStatus(){
+  const status=document.getElementById('pj-persistence'); if(!status) return;
+  status.hidden=persistentStorage===null;
+  status.textContent=persistentStorage===true?'Браузер не удалит проекты сам':persistentStorage===false?'Браузер может удалить проекты при нехватке места — скачивайте копии':'';
+}
 function openProjects(){ closeProjMenu();
   let sc=document.getElementById('pj-screen'); if(!sc){ sc=document.createElement('div'); sc.className='pj-screen'; sc.id='pj-screen'; sc.setAttribute('role','region'); sc.setAttribute('aria-label','Мои проекты'); document.body.appendChild(sc); document.body.style.overflow='hidden'; }
   renderProjects(); }
@@ -7988,11 +8143,13 @@ function renderProjects(){
       <h3>${esc(p.name||'Без названия')}</h3>${p.org?`<div class="org">${esc(p.org)}</div>`:''}
       <div class="meta">изменён ${esc(fmtDT(p.updatedAt))}</div>${sum?`<div class="sum">${esc(sum)}</div>`:''}
       ${p.variantOf?`<div class="var">вариант от «${esc(names.get(p.variantOf)||'удалённого проекта')}»</div>`:''}
-      ${staleCopy(p)?'<div class="nocopy">копия файлом не сохранялась</div>':''}
+      <div class="${staleCopy(p)?'nocopy':'meta'}">${p.exportedAt?`копия от ${esc(fmtDT(p.exportedAt))}`:'копия файлом не сохранялась'}</div>
       ${del?`<div class="pj-confirm" role="alert"><span>Удалить «${esc(p.name)}» из этого браузера? Если файла проекта нет, восстановить его будет нельзя.</span><div class="btns"><button class="btn danger tap" type="button" data-pa="del" data-id="${esc(p.id)}">Удалить</button><button class="btn tap" type="button" data-pa="delno">Отмена</button></div></div>`
       :`<div class="row"><button class="btn primary tap" type="button" data-pa="open" data-id="${esc(p.id)}">${isLast?'Продолжить':'Открыть'}</button><span class="pj-inline">${actions}</span>
         <details class="pj-more"><summary aria-label="Ещё действия с проектом «${esc(p.name)}»">⋯</summary><div>${actions.replace(/btn tap danger/,'danger').replace(/btn tap/g,'')}</div></details></div>`}
     </article>`; };
+  const used=storageUsed();
+  const usedMB=used===null?'':(used/1000000).toLocaleString('ru-RU',{maximumFractionDigits:2});
   sc.innerHTML=`<div class="pj-in">
     <div class="pj-head"><div><div class="kicker">Кухня трапезной</div><h2>Мои проекты</h2></div>${S.pid&&STORE.meta(S.pid)&&!(pjPending&&pjPending.id===S.pid)?`<button class="btn tap" type="button" data-pa="back">← Вернуться к «${esc(S.name)}»</button>`:''}</div>
     <div class="pj-actions"><button class="btn primary tap" type="button" data-pa="new">Новый проект</button><button class="btn tap" type="button" data-pa="upload">Загрузить проект</button><button class="btn tap" type="button" data-pa="example">Открыть пример</button></div>
@@ -8002,7 +8159,11 @@ function renderProjects(){
     ${all.length>6?`<input class="pj-search" type="search" id="pj-q" placeholder="Поиск по названию и приходу" aria-label="Поиск проектов" value="${esc(pjQuery)}">`:''}
     ${all.length?`<div class="pj-list">${list.map(card).join('')||'<p class="pj-empty">Ничего не нашлось.</p>'}</div>`
       :`<p class="pj-empty">Проектов пока нет. Создайте новый, загрузите файл проекта или откройте пример, чтобы посмотреть, как всё устроено.</p>`}
-    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p></div>`;
+    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p>
+    ${used!==null?`<p class="hint">Занято ${usedMB} из 10 МБ</p>`:''}
+    ${used>=STORAGE_LIMIT*0.8?'<p class="bad">Место почти закончилось. Скачайте копии и удалите ненужные проекты</p>':''}
+    <p class="hint" id="pj-persistence" hidden></p></div>`;
+  updatePersistenceStatus();
   sc.querySelectorAll('[data-pa]').forEach(b=>b.addEventListener('click',()=>pjAction(b.dataset.pa, b.dataset.id)));
   const q=document.getElementById('pj-q'); q&&q.addEventListener('input',()=>{ pjQuery=q.value; const pos=q.selectionStart; renderProjects(); const q2=document.getElementById('pj-q'); q2.focus(); q2.setSelectionRange(pos,pos); });
   const f=document.getElementById('pj-new-form'); f&&f.addEventListener('submit',e=>{ e.preventDefault(); const n=document.getElementById('pj-new-name').value.trim()||'Новая трапезная', pp=parseFloat(document.getElementById('pj-new-people').value)||40;
@@ -8022,7 +8183,9 @@ function pjAction(a, id){
   else if(a==='del'){ pjConfirmDel=null; deleteWithUndo(id); }
 }
 async function finishPending(){ if(!pjPending) return; clearTimeout(pjPending.timer); const {id,raw}=pjPending; const prior=S, epoch=projectEpoch, beforeDelete=snap(); pjPending=null; const result=await STORE.remove(id,raw); if(!result.ok){ toast('Не удалось удалить проект: версия изменилась или запись недоступна'); renderProjects(); return; } const u=document.getElementById('pj-undo'); u&&u.remove();
-  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } } }
+  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } }
+  renderProjects();
+}
 async function deleteWithUndo(id){
   await finishPending();
   const meta=STORE.meta(id); if(!meta) return;

@@ -1,0 +1,44 @@
+{
+  "small": {
+    "demand": 21.2075,
+    "positions": 19,
+    "total": 1238820,
+    "vat": 223393.77
+  },
+  "large": {
+    "demand": 70.81750000000001,
+    "positions": 25,
+    "total": 4631000,
+    "vat": 835098.36
+  },
+  "rooms": {
+    "demand": 31.009999999999994,
+    "positions": 26,
+    "total": 2140930,
+    "vat": 386069.34
+  },
+  "gas": {
+    "demand": 21.9,
+    "positions": 23,
+    "total": 1857240,
+    "vat": 334912.13
+  },
+  "brief": {
+    "demand": 42.73499999999999,
+    "positions": 27,
+    "total": 2527140,
+    "vat": 455713.77
+  },
+  "v1": {
+    "demand": 25.202499999999997,
+    "positions": 19,
+    "total": 1314720,
+    "vat": 237080.66
+  },
+  "edge": {
+    "demand": 70.33,
+    "positions": 22,
+    "total": 0,
+    "vat": 0
+  }
+}
