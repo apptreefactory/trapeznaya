@@ -3467,13 +3467,17 @@ const STORE=(()=>{
       try { return await navigator.locks.request('trapeznaya:storage', {mode:'exclusive'}, fn); }
       catch(e){ return {ok:false,error:'other'}; }
     },
-    async save(id, data, summary, expected, valid){
+    async save(id, data, summary, expected, valid, copyChanges=0){
+      requestPersistentStorage();
       return st.locked(()=>{
         if(valid && !valid()) return {ok:false,error:'cancelled'};
         let written;
         try { if(localStorage.getItem(PK+id)!==expected) return {ok:false,error:'conflict'};
-          const txt=typeof data==='string'?data:JSON.stringify(data); localStorage.setItem(PK+id,txt); written=txt;
-          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), row=Object.assign({},i>=0?ix[i]:{},summary||{},{id});
+          const txt=typeof data==='string'?data:JSON.stringify(data);
+          const ix=readIx()||[], i=ix.findIndex(x=>x.id===id), previous=ix[i], row={...previous,...summary,id};
+          row.copyChanges=(previous?.copyChanges||0)+copyChanges;
+          row.copyChangedAt=row.copyChangedAt||previous?.updatedAt||row.createdAt;
+          localStorage.setItem(PK+id,txt); written=txt;
           if(i>=0) ix[i]=row; else ix.push(row); localStorage.setItem(IX,JSON.stringify(ix));
           return {ok:true,written};
         } catch(e){ return {ok:false,error:isQuota(e)?'quota':'other',written}; }
@@ -3503,6 +3507,28 @@ const STORE=(()=>{
   };
   return st;
 })();
+const COPY_DAY=24*60*60*1000, STORAGE_LIMIT=10000000;
+const copyLaterKey=id=>'trapeznaya:copy-later:'+id;
+let persistRequested=false, persistentStorage=null;
+async function requestPersistentStorage(){
+  try{
+    if(persistRequested || !navigator.userActivation?.hasBeenActive) return;
+    persistRequested=true;
+    const storage=navigator.storage;
+    if(typeof storage?.persist==='function') persistentStorage=await storage.persist();
+  }catch(e){}
+  updatePersistenceStatus();
+}
+function storageUsed(){
+  try{
+    let chars=0;
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(key?.startsWith('trapeznaya')) chars+=key.length+(localStorage.getItem(key)||'').length;
+    }
+    return chars*2;
+  }catch(e){ return null; }
+}
 function newPid(){ return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,8); }
 function ensureIds(o, id){ o.pid=o.pid||id||newPid(); const now=new Date().toISOString(); o.createdAt=o.createdAt||now; o.variantOf=o.variantOf||null; return o; }
 function projectSummary(){ let kw=null, total=null; try{ if(P&&P.power) kw=Math.round(P.power.demand*10)/10; }catch(e){} try{ if(P) total=Math.round(costCalc().total); }catch(e){}
@@ -3575,18 +3601,24 @@ function migrate(o){
 let savedRaw=S.pid?STORE.raw(S.pid):null;
 let saveInfo={ok:true, at:null, err:null};
 let saveQueue=Promise.resolve(), savePending=0, projectEpoch=0, transitionIntent=0;
+let copyChanges=0, savedCopyChanges=0, copyChangedAt=null;
 function save(){
   if(!S||!S.pid) return Promise.resolve(true);
   const state=S, epoch=projectEpoch, id=S.pid, data=JSON.parse(JSON.stringify(S)), snapshot=snap();
   data.updatedAt=new Date().toISOString();
-  const summary={...projectSummary(),updatedAt:data.updatedAt};
+  const summary={...projectSummary(),updatedAt:data.updatedAt}, changes=copyChanges;
+  if(copyChangedAt) summary.copyChangedAt=copyChangedAt;
   savePending++; saveInfo={...saveInfo,ok:false,err:'pending'}; if(typeof updSaveState==='function') updSaveState();
   const task=saveQueue.then(async()=>{
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
-    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id);
+    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id,changes-savedCopyChanges);
     if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
     if(r.written!==undefined) savedRaw=r.written;
-    if(r.ok) { S.updatedAt=data.updatedAt; STORE.setLast(id); }
+    if(r.ok) {
+      savedCopyChanges=changes;
+      if(copyChangedAt===summary.copyChangedAt) copyChangedAt=null;
+      S.updatedAt=data.updatedAt; STORE.setLast(id);
+    }
     // Более свежие изменения или другая запланированная запись ещё не сохранены.
     const current=snap()===snapshot;
     const complete=r.ok&&current&&savePending===1;
@@ -3607,11 +3639,13 @@ function touch(){ S.example=false; commit(); }
 function commit(){
   const now=snap();
   if(lastSnap!==null && now!==lastSnap){
+    if(S.pid){ copyChanges++; copyChangedAt=new Date().toISOString(); }
     if(Date.now()-lastPush>700){ undoStack.push(lastSnap); if(undoStack.length>HIST_MAX) undoStack.shift(); redoStack=[]; lastPush=Date.now(); }
     else lastPush=Date.now();
   }
   lastSnap=now; save(); updUndo(); }
 function restoreSnap(t){ const cur=S.cur, o=JSON.parse(t); S=prepare(o); if(S.rooms.some(r=>r.id===cur)) S.cur=cur; lastSnap=snap(); lastPush=0;
+  if(S.pid) copyChangedAt=new Date().toISOString();
   sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmReset=false; confirmRoomDel=false; rpOpen=rpOpen&&step===1&&S.rooms.some(r=>r.id===cur); confirmArrange=false; heatRecOpen=false; heatRecErr=false; save(); render(); updUndo(); }
 function doUndo(){ if(!undoStack.length) return; redoStack.push(snap()); if(redoStack.length>HIST_MAX) redoStack.shift(); restoreSnap(undoStack.pop()); toast('Действие отменено'); }
 function doRedo(){ if(!redoStack.length) return; undoStack.push(snap()); if(undoStack.length>HIST_MAX) undoStack.shift(); restoreSnap(redoStack.pop()); toast('Действие повторено'); }
@@ -7281,7 +7315,9 @@ function updSaveState(){ const el=document.getElementById('save-state'); if(!el)
   navOpen.classList.toggle('bad',bad);
   navOpen.setAttribute('aria-label',bad?'Меню шагов, проект не сохранён':'Меню шагов');
   updStoreBar(); }
+let copyReminderTimer;
 function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar) return; let h='';
+  clearTimeout(copyReminderTimer);
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+= saveInfo.err==='locks'
     ? `<div role="alert"><span>Безопасное сохранение недоступно: браузер не поддерживает блокировки. Скачайте проект файлом.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`
     : saveInfo.err==='conflict'
@@ -7291,13 +7327,35 @@ function updStoreBar(){ const bar=document.getElementById('store-bar'); if(!bar)
     : `<div role="alert"><span>Не удалось сохранить проект в этом браузере. Скачайте его файлом, чтобы не потерять.</span><button class="btn small tap" type="button" data-proj="download">Скачать файл</button></div>`;
   if(S.pid && !saveInfo.ok && saveInfo.err!=='pending') h+=`<button class="btn small tap" type="button" id="pj-save-retry">Повторить сохранение</button>`;
   if(otherTabChange) h+=`<div class="info" role="status"><span>Проект изменён в другой вкладке.</span><button class="btn small tap" type="button" id="pj-reload">Загрузить ту версию</button><button class="btn small tap" type="button" id="pj-reload-no">Оставить эту</button></div>`;
+  const project=S.pid&&STORE.meta(S.pid);
+  if(project){
+    const unsavedChanges=copyChanges-savedCopyChanges;
+    project.copyChanges=(project.copyChanges||0)+unsavedChanges;
+    if(copyChangedAt) project.copyChangedAt=copyChangedAt;
+    let later=0;
+    try{ later=Number(localStorage.getItem(copyLaterKey(S.pid)))||0; }catch(e){}
+    if(staleCopy(project) && Date.now()>=later){
+      h+=`<div class="info" role="status"><span>Скачайте копию проекта</span><button class="btn small tap" type="button" data-proj="download">Скачать копию</button><button class="btn small tap" type="button" id="pj-copy-later">Позже</button></div>`;
+    }else{
+      const delay=Math.max(copyReminderAt(project),later)-Date.now();
+      if(Number.isFinite(delay) && delay>0) copyReminderTimer=setTimeout(updStoreBar,Math.min(delay,2147483647));
+    }
+  }
   bar.innerHTML=h; bar.hidden=!h;
+  const later=document.getElementById('pj-copy-later');
+  if(later) later.addEventListener('click',()=>{
+    try{ localStorage.setItem(copyLaterKey(S.pid),String(Date.now()+COPY_DAY)); }catch(e){}
+    updStoreBar();
+  });
   const retry=document.getElementById('pj-save-retry'); retry&&retry.addEventListener('click',()=>save());
   const r=document.getElementById('pj-reload'); r&&r.addEventListener('click',()=>{ otherTabChange=false; const raw=STORE.raw(S.pid), d=raw&&JSON.parse(raw); if(d) openProjectData(d,{expectedRaw:raw,keepStep:true, msg:'Загружена версия из другой вкладки'}); else updStoreBar(); });
   const n=document.getElementById('pj-reload-no'); n&&n.addEventListener('click',()=>{ otherTabChange=false; updStoreBar(); }); }
-window.addEventListener('storage',e=>{ if(!S.pid) return;
-  if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw){ otherTabChange=true; updStoreBar(); }
-  if(e.key===STORE.IX && document.getElementById('pj-screen')) renderProjects(); });
+window.addEventListener('storage',e=>{
+  if(S.pid){
+    if((e.key===STORE.PK+S.pid || e.key===null) && e.newValue!==savedRaw) otherTabChange=true;
+    if(e.key===null || e.key===STORE.PK+S.pid || e.key===STORE.IX || e.key===copyLaterKey(S.pid)) updStoreBar();
+  }
+  if((e.key===null || e.key.startsWith('trapeznaya')) && document.getElementById('pj-screen')) renderProjects(); });
 
 /* ---- открыть проект ---- */
 function resetUiState(){ planRebuilt=false; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmRoomDel=false; rpOpen=false; confirmArrange=false; otherTabChange=false; }
@@ -7338,7 +7396,9 @@ async function openProjectData(data, opts){
   let targetRaw=Object.prototype.hasOwnProperty.call(opts,'expectedRaw')?opts.expectedRaw:STORE.raw(m.pid);
   if(opts.persist){
     m.updatedAt=new Date().toISOString();
-    const result=await STORE.save(m.pid,m,{name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null},targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
+    const summary={name:m.name,org:(m.report&&m.report.meta&&m.report.meta.parish)||'',people:m.people,createdAt:m.createdAt,updatedAt:m.updatedAt,variantOf:m.variantOf||null};
+    if(targetRaw) summary.copyChangedAt=m.updatedAt;
+    const result=await STORE.save(m.pid,m,summary,targetRaw,()=>intent===transitionIntent&&S===prior&&projectEpoch===epoch&&snap()===beforeTarget);
     if(intent!==transitionIntent||S!==prior||epoch!==projectEpoch) return;
     if(result.error==='cancelled' && snap()!==beforeTarget) return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     if(!result.ok){
@@ -7354,7 +7414,7 @@ async function openProjectData(data, opts){
       return leaveProject(()=>openProjectData(data,{...opts,expectedRaw:targetRaw,leaveChecked:true,intent}),intent);
     }
   }
-  savedRaw=targetRaw; S=m; projectEpoch++; resetUiState();
+  savedRaw=targetRaw; S=m; projectEpoch++; copyChanges=savedCopyChanges=0; copyChangedAt=null; resetUiState();
   undoStack=[]; redoStack=[]; lastPush=0;
   if(!opts.keepStep) step=0;
   render(); lastSnap=snap(); updUndo();
@@ -7421,7 +7481,8 @@ function downloadProjectInBrowser(text, name){
   }
 }
 async function downloadProject(id){
-  let data; if(!id || id===S.pid){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
+  const active=!id || id===S.pid, epoch=projectEpoch, changes=copyChanges;
+  let data; if(active){ if(S.pid) save(); data=JSON.parse(JSON.stringify(S)); id=S.pid; } else data=STORE.load(id);
   if(!data){ toast('Проект не найден'); return; }
   const text=projectFile(data), name=projectFileName(data);
   try{ downloadProjectInBrowser(text,name); }catch(e){ showJsonFallback(text,name); return; }
@@ -7429,8 +7490,17 @@ async function downloadProject(id){
   toast('Скачивание файла проекта начато');
   // Ошибка локальной отметки не означает ошибку уже выданного файла.
   try{
-    if(id){ await saveQueue; const result=await STORE.mark(id,{exportedAt});
-      if(!result||!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось'); }
+    if(id){
+      const marked=saveQueue.then(async()=>{
+        const result=await STORE.mark(id,{exportedAt,copyChanges:0});
+        if(result.ok && active && projectEpoch===epoch) savedCopyChanges=changes;
+        return result;
+      });
+      saveQueue=marked.then(()=>{},()=>{});
+      const result=await marked;
+      if(!result.ok) toast('Скачивание файла проекта начато; отметку о копии в браузере сохранить не удалось');
+      updStoreBar();
+    }
     if(document.getElementById('pj-screen')) renderProjects();
   }catch(e){ toast('Скачивание файла проекта начато; отметку о копии в браузере обновить не удалось'); }
 }
@@ -7864,7 +7934,17 @@ function renderInterview(sc){
   sc.scrollTop=0;
   heading.focus({preventScroll:true});
 }
-function staleCopy(p){ if(!p.exportedAt) return true; const e=new Date(p.exportedAt), u=new Date(p.updatedAt||0); return u>e && (Date.now()-e)>3*24*3600*1000; }
+function copyReminderAt(p){
+  if(p.copyChanges>=30) return 0;
+  const base=Date.parse(p.exportedAt||p.createdAt), changed=Date.parse(p.copyChangedAt||p.updatedAt);
+  return changed>base || (changed===base && p.copyChanges>0) ? base+7*COPY_DAY+1 : Infinity;
+}
+function staleCopy(p){ return Date.now()>=copyReminderAt(p); }
+function updatePersistenceStatus(){
+  const status=document.getElementById('pj-persistence'); if(!status) return;
+  status.hidden=persistentStorage===null;
+  status.textContent=persistentStorage===true?'Браузер не удалит проекты сам':persistentStorage===false?'Браузер может удалить проекты при нехватке места — скачивайте копии':'';
+}
 function openProjects(){ closeProjMenu();
   let sc=document.getElementById('pj-screen'); if(!sc){ sc=document.createElement('div'); sc.className='pj-screen'; sc.id='pj-screen'; sc.setAttribute('role','region'); sc.setAttribute('aria-label','Мои проекты'); document.body.appendChild(sc); document.body.style.overflow='hidden'; }
   renderProjects(); }
@@ -7884,11 +7964,13 @@ function renderProjects(){
       <h3>${esc(p.name||'Без названия')}</h3>${p.org?`<div class="org">${esc(p.org)}</div>`:''}
       <div class="meta">изменён ${esc(fmtDT(p.updatedAt))}</div>${sum?`<div class="sum">${esc(sum)}</div>`:''}
       ${p.variantOf?`<div class="var">вариант от «${esc(names.get(p.variantOf)||'удалённого проекта')}»</div>`:''}
-      ${staleCopy(p)?'<div class="nocopy">копия файлом не сохранялась</div>':''}
+      <div class="${staleCopy(p)?'nocopy':'meta'}">${p.exportedAt?`копия от ${esc(fmtDT(p.exportedAt))}`:'копия файлом не сохранялась'}</div>
       ${del?`<div class="pj-confirm" role="alert"><span>Удалить «${esc(p.name)}» из этого браузера? Если файла проекта нет, восстановить его будет нельзя.</span><div class="btns"><button class="btn danger tap" type="button" data-pa="del" data-id="${esc(p.id)}">Удалить</button><button class="btn tap" type="button" data-pa="delno">Отмена</button></div></div>`
       :`<div class="row"><button class="btn primary tap" type="button" data-pa="open" data-id="${esc(p.id)}">${isLast?'Продолжить':'Открыть'}</button><span class="pj-inline">${actions}</span>
         <details class="pj-more"><summary aria-label="Ещё действия с проектом «${esc(p.name)}»">⋯</summary><div>${actions.replace(/btn tap danger/,'danger').replace(/btn tap/g,'')}</div></details></div>`}
     </article>`; };
+  const used=storageUsed();
+  const usedMB=used===null?'':(used/1000000).toLocaleString('ru-RU',{maximumFractionDigits:2});
   sc.innerHTML=`<div class="pj-in">
     <div class="pj-head"><div><div class="kicker">Кухня трапезной</div><h2>Мои проекты</h2></div>${S.pid&&STORE.meta(S.pid)&&!(pjPending&&pjPending.id===S.pid)?`<button class="btn tap" type="button" data-pa="back">← Вернуться к «${esc(S.name)}»</button>`:''}</div>
     <div class="pj-actions"><button class="btn primary tap" type="button" data-pa="new">Новый проект</button><button class="btn tap" type="button" data-pa="upload">Загрузить проект</button><button class="btn tap" type="button" data-pa="example">Открыть пример</button></div>
@@ -7898,7 +7980,11 @@ function renderProjects(){
     ${all.length>6?`<input class="pj-search" type="search" id="pj-q" placeholder="Поиск по названию и приходу" aria-label="Поиск проектов" value="${esc(pjQuery)}">`:''}
     ${all.length?`<div class="pj-list">${list.map(card).join('')||'<p class="pj-empty">Ничего не нашлось.</p>'}</div>`
       :`<p class="pj-empty">Проектов пока нет. Создайте новый, загрузите файл проекта или откройте пример, чтобы посмотреть, как всё устроено.</p>`}
-    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p></div>`;
+    <p class="hint" style="margin-top:18px">Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом.</p>
+    ${used!==null?`<p class="hint">Занято ${usedMB} из 10 МБ</p>`:''}
+    ${used>=STORAGE_LIMIT*0.8?'<p class="bad">Место почти закончилось. Скачайте копии и удалите ненужные проекты</p>':''}
+    <p class="hint" id="pj-persistence" hidden></p></div>`;
+  updatePersistenceStatus();
   sc.querySelectorAll('[data-pa]').forEach(b=>b.addEventListener('click',()=>pjAction(b.dataset.pa, b.dataset.id)));
   const q=document.getElementById('pj-q'); q&&q.addEventListener('input',()=>{ pjQuery=q.value; const pos=q.selectionStart; renderProjects(); const q2=document.getElementById('pj-q'); q2.focus(); q2.setSelectionRange(pos,pos); });
   const f=document.getElementById('pj-new-form'); f&&f.addEventListener('submit',e=>{ e.preventDefault(); const n=document.getElementById('pj-new-name').value.trim()||'Новая трапезная', pp=parseFloat(document.getElementById('pj-new-people').value)||40;
@@ -7918,7 +8004,9 @@ function pjAction(a, id){
   else if(a==='del'){ pjConfirmDel=null; deleteWithUndo(id); }
 }
 async function finishPending(){ if(!pjPending) return; clearTimeout(pjPending.timer); const {id,raw}=pjPending; const prior=S, epoch=projectEpoch, beforeDelete=snap(); pjPending=null; const result=await STORE.remove(id,raw); if(!result.ok){ toast('Не удалось удалить проект: версия изменилась или запись недоступна'); renderProjects(); return; } const u=document.getElementById('pj-undo'); u&&u.remove();
-  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } } }
+  if(S===prior&&projectEpoch===epoch&&S.pid===id){ if(snap()!==beforeDelete){ saveInfo={ok:false,at:saveInfo.at,err:'conflict'}; updSaveState(); } else { S.pid=''; projectEpoch++; transitionIntent++; saveInfo={ok:true,at:null,err:null}; updSaveState(); } }
+  renderProjects();
+}
 async function deleteWithUndo(id){
   await finishPending();
   const meta=STORE.meta(id); if(!meta) return;
