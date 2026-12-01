@@ -1,0 +1,220 @@
+{
+ "app": "kuhnya-trapeznoy",
+ "format": 1,
+ "savedAt": "2026-12-01T15:09:54.685Z",
+ "project": {
+  "v": 2,
+  "example": false,
+  "name": "Эталон — крайние значения",
+  "pid": "pmx4u2g6zuozap7",
+  "createdAt": "2026-12-01T15:09:54.683Z",
+  "updatedAt": "2026-12-01T15:09:54.683Z",
+  "variantOf": null,
+  "brief": null,
+  "people": 600,
+  "meals": 3,
+  "heat": {
+   "combi": {
+    "on": true,
+    "v": "20",
+    "q": 1,
+    "fuel": "el"
+   },
+   "plate": {
+    "on": true,
+    "v": "6",
+    "q": 1,
+    "fuel": "el"
+   },
+   "kettle": {
+    "on": true,
+    "v": "160",
+    "q": 1,
+    "fuel": "el"
+   },
+   "pan": {
+    "on": true,
+    "v": "80",
+    "q": 1,
+    "fuel": "el"
+   },
+   "rice": {
+    "on": false,
+    "v": "10",
+    "q": 1,
+    "fuel": "el"
+   },
+   "boiler": {
+    "on": true,
+    "v": "30",
+    "q": 1,
+    "fuel": "el"
+   },
+   "crepe": {
+    "on": false,
+    "v": "2",
+    "q": 1,
+    "fuel": "el"
+   }
+  },
+  "coldOn": true,
+  "dishware": 3,
+  "feats": {
+   "fish": false,
+   "meat": false
+  },
+  "rooms": [
+   {
+    "id": "r1",
+    "name": "Кухня",
+    "x": 0,
+    "y": 0,
+    "w": 1,
+    "d": 1,
+    "roles": [
+     "store",
+     "prep",
+     "hot",
+     "serve",
+     "wash"
+    ],
+    "openings": [],
+    "points": []
+   }
+  ],
+  "cur": "r1",
+  "unitRoom": {},
+  "links": [],
+  "res": {
+   "kw": null,
+   "ph": 3,
+   "max": null,
+   "phMax": 3,
+   "fit": false
+  },
+  "gas": {
+   "on": false,
+   "src": "main"
+  },
+  "report": {
+   "meta": {
+    "parish": "",
+    "address": "",
+    "author": "",
+    "contact": "",
+    "note": "",
+    "revision": "",
+    "date": ""
+   },
+   "preset": "full",
+   "sections": {},
+   "mono": false
+  },
+  "existing": [],
+  "manual": null,
+  "edits": {
+   "qtySemantics": "total-v1",
+   "delta": {},
+   "off": {},
+   "pref": {},
+   "skipHave": {}
+  },
+  "prices": {
+   "combi4": 0,
+   "combi6": 0,
+   "combi10": 0,
+   "ind4": 0,
+   "combi20": 0,
+   "ind6": 0,
+   "kettle160": 0,
+   "pan40": 0,
+   "pan80": 0,
+   "rice5": 0,
+   "rice10": 0,
+   "crepe1": 0,
+   "crepe2": 0,
+   "boiler10": 0,
+   "boiler20": 0,
+   "kettle60": 0,
+   "gcombi6": 0,
+   "gcombi10": 0,
+   "gcombi20": 0,
+   "gplate4": 0,
+   "gplate6": 0,
+   "gpan40": 0,
+   "gpan80": 0,
+   "gkettle60": 0,
+   "gkettle100": 0,
+   "gkettle160": 0,
+   "kettle100": 0,
+   "boiler30": 0,
+   "fr300": 0,
+   "fr500": 0,
+   "fr700": 0,
+   "fr1400": 0,
+   "fz300": 0,
+   "fz500": 0,
+   "ctab": 0,
+   "tRaw": 0,
+   "tMeat": 0,
+   "tFish": 0,
+   "tReady": 0,
+   "bRaw": 0,
+   "bMeat": 0,
+   "bFish": 0,
+   "bKit": 0,
+   "bTab": 0,
+   "bPre": 0,
+   "dwF1": 0,
+   "dwF3": 0,
+   "dwD": 0,
+   "hand": 0,
+   "shelf": 0,
+   "srvT": 0,
+   "marm": 0,
+   "wh80": 0,
+   "wh150": 0,
+   "grease": 0,
+   "veg": 0,
+   "grind": 0,
+   "scale": 0,
+   "thermo": 0
+  },
+  "hoodPrice": 0,
+  "montage": 0,
+  "norms": {
+   "work": 0.9,
+   "passage": 1.2,
+   "hoodV": 0.3,
+   "hoodOver": 0.15,
+   "waterTotal": 12,
+   "waterHot": 4,
+   "kArea": 0.35,
+   "cos": 0.95,
+   "gasHose": 2,
+   "align": true,
+   "strict": false,
+   "elPanelDepth": 0.8,
+   "elPanelWidth": 0.6,
+   "elPanelLowH": 0.95,
+   "elWaterDist": 1,
+   "sewerMax": 5,
+   "snap": 0.05,
+   "vat": 22
+  },
+  "layout": {},
+  "inserts": [],
+  "layoutManual": false,
+  "layoutSig": "",
+  "planDims": "all",
+  "utilities": "existing",
+  "nets": {
+   "water": "unk",
+   "sewer": "unk",
+   "vent": "unk",
+   "el": "unk",
+   "gas": "unk"
+  },
+  "layoutRoom": {}
+ }
+}
