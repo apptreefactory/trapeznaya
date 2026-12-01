@@ -338,6 +338,19 @@ footer.foot{font-size:12.5px;color:var(--ink-2);padding-block:0 32px;max-width:7
 .ex-wide{grid-column:1/-1}
 .ex-cat{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px 14px;padding:12px;border-radius:var(--r);background:var(--steel-soft)}
 .ex-cat .hint{grid-column:1/-1}
+.ex-quick{margin:10px 0 14px}
+.ex-quick-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ex-quick-list{max-height:320px;overflow:auto;margin-top:8px;padding:3px}
+.ex-quick-list h4{margin:8px 0 4px}
+.ex-quick-list .btn{display:block;width:100%;margin-bottom:4px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.ex-quick-list small{display:block}
+.ex-state{grid-column:1/-1;margin-top:4px}
+.ex-state .seg button{min-height:44px}
+@media (max-width:479px){
+  .ex-row{grid-template-columns:minmax(0,1fr)}
+  .ex-row .nm,.ex-row .meta{overflow-wrap:anywhere}
+  .ex-row .btns{justify-content:flex-start}
+}
 .ex-eff{display:block;font-size:13px;margin-top:3px;line-height:1.35}
 .ex-eff.ok{color:var(--ok)} .ex-eff.warn{color:var(--warn);font-weight:600} .ex-eff.info{color:var(--steel)} .ex-eff.muted{color:var(--ink-2)}
 .irow.ex-norole{background:var(--warn-soft);border-radius:var(--r);padding-inline:10px;border-top-color:transparent;margin-block:4px}
@@ -1462,8 +1475,8 @@ function exampleData(){
     gas:{on:false, src:'main'},
     report:{meta:{parish:'', address:'', author:'', contact:'', note:'', revision:'', date:''}, preset:'full', sections:{}, mono:false},
     existing:[
-      {uid:'e1', qty:1, n:'Шкаф холодильный 700 л', model:'', w:700, d:850, h:2030, kw:0.5, ph:1, z:'cold', mount:'floor', hot:false, wat:false, gas:false, role:'fridge', cap:700, plate:null, roomId:'auto', cat:null, zOverride:null},
-      {uid:'e2', qty:2, n:'Стеллаж кухонный', model:'1000×500, 4 полки', w:1000, d:500, h:1800, kw:0, ph:0, z:'store', mount:'floor', hot:false, wat:false, gas:false, role:'shelf', cap:null, plate:null, roomId:'auto', cat:null, zOverride:null}
+      {uid:'e1', qty:1, n:'Шкаф холодильный 700 л', model:'', w:700, d:850, h:2030, kw:0.5, ph:1, z:'cold', mount:'floor', hot:false, wat:false, gas:false, role:'fridge', cap:700, plate:null, roomId:'auto', cat:null, zOverride:null, state:'ok'},
+      {uid:'e2', qty:2, n:'Стеллаж кухонный', model:'1000×500, 4 полки', w:1000, d:500, h:1800, kw:0, ph:0, z:'store', mount:'floor', hot:false, wat:false, gas:false, role:'shelf', cap:null, plate:null, roomId:'auto', cat:null, zOverride:null, state:'ok'}
     ],
     manual:null, edits:{qtySemantics:'total-v1', delta:{}, off:{}, pref:{}, skipHave:{}}, prices:{}, hoodPrice:38000, montage:10,
     norms:{work:0.9, passage:1.2, hoodV:0.3, hoodOver:0.15, waterTotal:12, waterHot:4, kArea:0.35, cos:0.95, gasHose:2, align:true, strict:false, elPanelDepth:0.8, elPanelWidth:0.6, elPanelLowH:0.95, elWaterDist:1.0, sewerMax:5, snap:0.05, vat:22},
@@ -1679,6 +1692,7 @@ function whatText(e,sep){ sep=sep||' · '; if(e.role==null) return ''; if(e.role
 function zoneOfRec(e){ const ri=e.role?ROLE_INFO[e.role]:null; return e.zOverride||(ri&&ri.zone)||e.z||'store'; }
 // старые записи без «что это» не угадываются: role = null, пока пользователь не выберет
 function normExisting(e){ const o={...e};
+  if(!['ok','repair','replace'].includes(o.state)) o.state='ok';
   if(!('role' in o)){ o.role=null; o.cap=null; o.plate=null; }
   if(o.role!=null && o.role!=='' && !ROLE_INFO[o.role]) o.role=null;
   if(o.role!=='burners') o.plate=null; else if(!PLATE_NAME[o.plate]) o.plate=null;
@@ -5336,14 +5350,42 @@ function startEquipDrag(e,g){
 }
 
 /* ---------- 3. Имеющееся ---------- */
+const EX_STATES=[['ok','Рабочее'],['repair','Требует ремонта'],['replace','Под замену']];
+function existingStateSuffix(c){
+  const id=c.base||c.id, state=S.existing.find(e=>'x_'+e.uid===id)?.state;
+  return state==='repair'?' · требует ремонта':state==='replace'?' · под замену':'';
+}
+let exQuick=null;
 function blankItem(){ return {uid:uid('e'), qty:1, n:'', model:'', w:'', d:'', h:'', kw:'', ph:1, z:'store', mount:'floor', hot:false, wat:false, gas:false, gkw:'',
-  role:null, cap:'', plate:null, roomId:'auto', cat:null, zOverride:null, src:'cat', cq:''}; }
+  role:null, cap:'', plate:null, roomId:'auto', cat:null, zOverride:null, src:'cat', cq:'', state:'ok'}; }
 // позиция каталога → поля записи
 function fillFromCat(d,c){ const ri=ROLE_INFO[c.role];
   Object.assign(d,{n:c.n, model:'', role:c.role, cap:ri&&ri.cap?c.cap:'', w:Math.round(c.w*1000), d:Math.round(c.d*1000), h:Math.round(c.h*1000),
     kw:(c.kw||0)>0?c.kw:'', ph:(c.kw||0)>0?(c.ph===3?3:1):0, hot:!!c.hot, wat:!!(c.cw||c.dr), gas:!!c.gas, gkw:c.gkw||'',
     mount:c.mount==='under'||c.mount==='none'?'table':c.mount, cat:c.id, zOverride:null,
     plate:c.role==='burners'?(c.id.startsWith('ind')?'ind':c.gas?'gas':'ten'):null}); }
+function existingFromDraft(e){
+  const ri=e.role?ROLE_INFO[e.role]:null, gas=!!e.gas||(e.role==='burners'&&e.plate==='gas');
+  return normExisting({uid:e.uid, qty:e.qty, n:(e.n||'').trim()||(ri?ri.label:'Оборудование'), model:(e.model||'').trim(), w:+dot(e.w), d:+dot(e.d), h:+dot(e.h),
+    kw:e.ph?(+dot(e.kw||'')||0):0, ph:e.ph, z:zoneOfRec(e), mount:e.mount, hot:!!e.hot, wat:!!e.wat, gas, gkw:gas&&+dot(e.gkw||'')>0?+dot(e.gkw):null,
+    role:e.role, cap:ri&&ri.cap?+dot(e.cap):null, plate:e.role==='burners'?e.plate:null, roomId:e.roomId||'auto', cat:e.cat||null, zOverride:e.zOverride||null, state:e.state});
+}
+function exQuickRows(query){
+  const key=s=>s.toLowerCase().replace(/ё/g,'е');
+  const term=key(query.trim()), matches=CAT.filter(c=>key(c.n).includes(term));
+  return ZORDER.map(z=>{
+    const rows=matches.filter(c=>c.z===z).map(c=>`<button class="btn tap" type="button" data-ex-cat="${c.id}">${esc(c.n)}<small>${fmt0(c.w*1000)}×${fmt0(c.d*1000)}×${fmt0(c.h*1000)} мм · ${fmt2(c.kw)} кВт${c.gkw?` · газ ${fmt2(c.gkw)} кВт`:''}</small></button>`).join('');
+    return rows?`<h4>${ZONES[z]}</h4>${rows}`:'';
+  }).join('')||'<p class="hint">Ничего не нашлось</p>';
+}
+function exQuickPanel(){
+  const q=exQuick?.pid===S.pid?exQuick:null;
+  return `<button class="btn tap" type="button" id="ex-quick-open" aria-controls="ex-quick" aria-expanded="${!!q}">Добавить из каталога</button>
+    <div class="ex-quick" id="ex-quick"${q?'':' hidden'}>${q?`<div class="ex-quick-controls">
+      <label class="field"><span>Найти</span><input type="search" id="ex-quick-find" value="${esc(q.query)}" autocomplete="off"></label>
+      <label class="field"><span>Количество</span><select id="ex-quick-qty">${Array.from({length:20},(_,i)=>`<option${q.qty===i+1?' selected':''}>${i+1}</option>`).join('')}</select></label>
+    </div><div id="ex-quick-list" class="ex-quick-list">${exQuickRows(q.query)}</div><p class="hint" role="status" id="ex-quick-status">${esc(q.message)}</p>`:''}</div>`;
+}
 function catOptions(q){ q=(q||'').trim().toLowerCase();
   const g=ZORDER.map(z=>{ const cs=CAT.filter(c=>c.z===z&&(!q||c.n.toLowerCase().includes(q))); return cs.length?`<optgroup label="${ZONES[z]}">${cs.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join('')}</optgroup>`:''; }).join('');
   const n=CAT.filter(c=>!q||c.n.toLowerCase().includes(q)).length;
@@ -5409,6 +5451,7 @@ function exRow(e, eff){
       <button class="btn small tap" type="button" data-copy="${e.uid}">+ ещё такой же</button>
       ${sk?`<button class="btn small tap" type="button" data-unskip="${e.uid}">Вернуть</button>`:''}
       <button class="btn small tap danger" type="button" data-del="${e.uid}">Убрать</button></div>
+    <div class="field ex-state" data-ex-state="${esc(e.uid)}"><span>Состояние</span>${seg('ex-state-'+esc(e.uid),e.state||'ok',EX_STATES).replace('role="group"', 'role="group" aria-label="Состояние"')}</div>
     ${ten?`<div class="ex-rec"><span>Разумнее заменить на индукционную: готовит быстрее, меньше жара на кухне, меньше расход электричества.</span><button class="btn small tap" type="button" data-induct="${e.uid}">Подобрать индукционную вместо неё</button></div>`:''}
   </div>`;
 }
@@ -5421,12 +5464,50 @@ function stepExisting(){
   return `${stepHead('Имеющееся оборудование', `То, что уже есть и пойдёт в проект. Оно учитывается в мощности и на плане, а подбор докупает только недостающее. Для каждой записи укажите, что это за аппарат: от этого зависит, что подбор не станет докупать. Под записью видно, как она повлияла на закупку.`)}${exampleBar()}
   ${nNull&&!editUid?`<ul class="notes"><li class="warn">${nNull} ${plural(nNull,'запись','записи','записей')} без «Что это» — ${plural(nNull,'не учтена','не учтены','не учтены')} в подборе. Нажмите «Указать» у ${nNull===1?'неё':'каждой'}.</li></ul>`:''}
   <section class="panel">
+    ${!editUid?exQuickPanel():''}
     ${rows?`<div class="rows">${rows}</div>`:'<p class="hint">Пока ничего не добавлено. Если кухня с нуля — переходите к подбору.</p>'}
     ${editUid==='new'?itemForm():`<div class="add-head" style="margin-top:${rows?14:12}px"><button class="btn plus" type="button" id="ex-new" aria-label="Добавить оборудование">+</button><span>Добавить оборудование</span></div>`}
   </section>${pager()}`;
 }
 bind[3]=()=>{
   const recOf=id=>S.existing.find(x=>x.uid===id);
+  for(const field of main.querySelectorAll('[data-ex-state]')) segBind(field,(_,value)=>{
+    const e=recOf(field.dataset.exState);
+    if((e.state||'ok')===value) return;
+    e.state=value; lastPush=0; touch(); render();
+  });
+  const quick=main.querySelector('#ex-quick-open');
+  quick?.addEventListener('click',()=>{
+    const opening=quick.getAttribute('aria-expanded')==='false';
+    exQuick=opening?{pid:S.pid,query:'',qty:1,message:''}:null;
+    afterRender.push(()=>main.querySelector(opening?'#ex-quick-find':'#ex-quick-open')?.focus());
+    render();
+  });
+  const list=main.querySelector('#ex-quick-list');
+  if(list){
+    const find=main.querySelector('#ex-quick-find'), qty=main.querySelector('#ex-quick-qty');
+    find.addEventListener('input',()=>{
+      exQuick.query=find.value; list.innerHTML=exQuickRows(find.value); list.scrollTop=0;
+    });
+    qty.addEventListener('change',()=>{ exQuick.qty=+qty.value; });
+    list.addEventListener('click',event=>{
+      const button=event.target.closest('[data-ex-cat]'); if(!button) return;
+      const c=CATI[button.dataset.exCat], entry=blankItem(), scroll=list.scrollTop;
+      exQuick.qty=+qty.value;
+      fillFromCat(entry,c); entry.qty=exQuick.qty; entry.z=c.z;
+      S.existing.push(existingFromDraft(entry));
+      const q=exQuick, message=`Добавлено: ${c.n}, ${entry.qty} шт`;
+      q.message='';
+      afterRender.push(()=>{
+        if(exQuick!==q || !main.querySelector('#ex-quick-list')) return;
+        main.querySelector('#ex-quick-list').scrollTop=scroll;
+        main.querySelector(`[data-ex-cat="${c.id}"]`)?.focus({preventScroll:true});
+        q.message=message;
+        main.querySelector('#ex-quick-status').textContent=message;
+      });
+      lastPush=0; touch(); render();
+    });
+  }
   main.querySelectorAll('[data-ex]').forEach(b=>b.addEventListener('click',()=>{ const e=recOf(b.dataset.ex); e.qty=Math.max(1,e.qty+ +b.dataset.d); touch(); render(); }));
   main.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.del; S.existing=S.existing.filter(x=>x.uid!==id); if(S.edits.skipHave) delete S.edits.skipHave[id]; touch(); render(); toast('Убрано'); }));
   main.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>{ editUid=b.dataset.edit; draft={...recOf(editUid), src:'own'}; draft.cap=draft.cap??''; formErr=false; render(); const r=document.getElementById('it-role'); r&&r.focus(); }));
@@ -5483,10 +5564,7 @@ bind[3]=()=>{
     if(errors.length){ const first=errors[0].matches('[data-seg]')?errors[0].querySelector('button'):errors[0]; first&&first.focus(); return; }
     form.querySelectorAll('input[data-num]:not(:disabled)').forEach(el=>{ el.value=checkNum(el).value; });
     pull(); draft.qty=Number(draft.qty);
-    const ri=draft.role?ROLE_INFO[draft.role]:null, gas=!!draft.gas||(draft.role==='burners'&&draft.plate==='gas');
-    const it={uid:draft.uid, qty:draft.qty, n:(draft.n||'').trim()||(ri?ri.label:'Оборудование'), model:(draft.model||'').trim(), w:+dot(draft.w), d:+dot(draft.d), h:+dot(draft.h),
-      kw:draft.ph?(+dot(draft.kw||'')||0):0, ph:draft.ph, z:zoneOfRec(draft), mount:draft.mount, hot:!!draft.hot, wat:!!draft.wat, gas, gkw:gas&&+dot(draft.gkw||'')>0?+dot(draft.gkw):null,
-      role:draft.role, cap:ri&&ri.cap?+dot(draft.cap):null, plate:draft.role==='burners'?draft.plate:null, roomId:draft.roomId||'auto', cat:draft.cat||null, zOverride:draft.zOverride||null};
+    const it=existingFromDraft(draft);
     const old=recOf(it.uid);
     if(old && (old.roomId||'auto')!==it.roomId) for(const k of Object.keys(S.unitRoom||{})) if(k.startsWith('h:x_'+it.uid+':')) delete S.unitRoom[k];
     if(editUid==='new') S.existing.push(it); else S.existing=S.existing.map(x=>x.uid===editUid?it:x);
@@ -5938,7 +6016,7 @@ function vatLabel(C){ return C.vatRate?`в том числе НДС ${String(C.v
 function stepCost(){
   const C=costCalc();
   const hasGas=C.rows.some(r=>r.c.gas);
-  const rows=C.rows.map(r=>`<tr><td>${esc(r.c.n)}</td><td class="r num">${r.qty}</td>${hasGas?`<td class="r num">${r.c.gas?(r.c.gkw>0?fmt1(r.c.gkw*r.qty):'—'):''}</td>`:''}<td class="r">${r.src==='have'?'<span class="tag have">имеется · 0 ₽</span>':`<input type="text" inputmode="decimal" data-num autocomplete="off" class="num" data-price="${r.c.id}" value="${priceOf(r.c)}" step="1000" min="0" aria-label="Цена за единицу">`}</td><td class="r num">${r.src==='have'?rub(0):rub(priceOf(r.c)*r.qty)}</td></tr>`).join('');
+  const rows=C.rows.map(r=>`<tr><td>${esc(r.c.n)}</td><td class="r num">${r.qty}</td>${hasGas?`<td class="r num">${r.c.gas?(r.c.gkw>0?fmt1(r.c.gkw*r.qty):'—'):''}</td>`:''}<td class="r">${r.src==='have'?`<span class="tag have">имеется · 0 ₽</span>${existingStateSuffix(r.c)}`:`<input type="text" inputmode="decimal" data-num autocomplete="off" class="num" data-price="${r.c.id}" value="${priceOf(r.c)}" step="1000" min="0" aria-label="Цена за единицу">`}</td><td class="r num">${r.src==='have'?rub(0):rub(priceOf(r.c)*r.qty)}</td></tr>`).join('');
   return `${stepHead('Спецификация и смета', `Цены — условные ориентиры, чтобы прикинуть бюджет. Впишите цены поставщика, итог пересчитается. Цены — с НДС.`)}
   <div class="stack">
   <section class="panel"><div class="tbl-wrap"><table><thead><tr><th>Наименование</th><th class="r">Кол-во</th>${hasGas?'<th class="r">Газ, кВт тепл.</th>':''}<th class="r">Цена, ₽</th><th class="r">Сумма</th></tr></thead><tbody>${rows}
@@ -6690,7 +6768,7 @@ REPORT.register({ id:'spec', title:'Спецификация оборудова�
   build(ctx){ const L=ctx.pos.list, hasNotes=L.some(p=>notesFor(p.c,p.src));
     const E=S.edits||{}, edited=p=>p.src==='buy' && !!((E.delta&&E.delta[p.c.base||p.c.id]) || (E.pref&&E.pref[p.c.role]===(p.c.base||p.c.id))), anyEd=L.some(edited);
     const rows=L.map(p=>{ const c=p.c, price=p.src==='have'?0:priceOf(c);
-      return [String(p.no), c.n+(p.src==='have'&&c.what&&!c.n.toLowerCase().includes(c.what.toLowerCase())?` (${lc1(c.what)})`:'')+(edited(p)?' (изменено вручную)':''), p.src==='have'?(c.model||'—'):'—', p.rooms.map(id=>roomName(S,id)).join(', '), String(p.qty), dimsOf(c), (c.kw||0)>0?fmt2(c.kw*p.qty):'—', volts(c), waterOf(c), c.gas?(c.gkw?fmt1(c.gkw*p.qty)+' тепл.':'да'):'—', p.src==='have'?'имеется':'купить', fmt0(price), fmt0(price*p.qty), ...(hasNotes?[notesFor(c,p.src)]:[])]; });
+      return [String(p.no), c.n+(p.src==='have'&&c.what&&!c.n.toLowerCase().includes(c.what.toLowerCase())?` (${lc1(c.what)})`:'')+(edited(p)?' (изменено вручную)':''), p.src==='have'?(c.model||'—'):'—', p.rooms.map(id=>roomName(S,id)).join(', '), String(p.qty), dimsOf(c), (c.kw||0)>0?fmt2(c.kw*p.qty):'—', volts(c), waterOf(c), c.gas?(c.gkw?fmt1(c.gkw*p.qty)+' тепл.':'да'):'—', p.src==='have'?'имеется'+existingStateSuffix(c):'купить', fmt0(price), fmt0(price*p.qty), ...(hasNotes?[notesFor(c,p.src)]:[])]; });
     const sum=L.filter(p=>p.src==='buy').reduce((a,p)=>a+priceOf(p.c)*p.qty,0), kw=L.reduce((a,p)=>a+(p.c.kw||0)*p.qty,0);
     const commercial=rows.map(r=>[r[0],r[1],r[2],r[3],r[4],r[5],r[10],r[11],r[12],...(hasNotes?[r[13]]:[])]);
     const engineering=rows.map(r=>[r[0],r[1],r[3],r[4],r[6],r[7],r[8],r[9]]);
