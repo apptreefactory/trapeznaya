@@ -582,7 +582,7 @@ html.set-lock,html.set-lock body{overflow:hidden}
   </div>
 </nav>
 <main class="wrap" id="main"></main>
-<footer class="foot wrap">Расчёты приложения ориентировочные и строятся на здравом смысле: они помогают собрать задание и сравнить варианты. Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом — меню «Проект».</footer>
+<footer class="foot wrap">Расчёты приложения ориентировочные и строятся на здравом смысле: они помогают собрать задание и сравнить варианты. Проекты хранятся в этом браузере. Чтобы не потерять проект или передать его, скачайте его файлом — меню «Проект». <span id="app-version"></span></footer>
 <div class="toast" id="toast" hidden></div>
 
 <!--
@@ -1320,6 +1320,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 </script>
 <script>
 /* ===================== ДАННЫЕ И РАСЧЁТЫ ===================== */
+const APP_VERSION={n:7, date:'2026-12-01'};
+const WHATS_NEW=[
+  'Шаги — в панели слева, на телефоне — в меню',
+  'Новый проект начинается с расспроса',
+  'Кнопка «Готовность» показывает, чего не хватает для задания',
+  'Правки подбора собраны в одном месте',
+  'Имеющееся оборудование добавляется из каталога, видно, что под замену',
+  '«Инженерия» показывает каждому специалисту своё'
+];
+const VERSIONS_URL='https://apptreefactory.github.io/trapeznaya/versions/';
+const versionLabel=()=>`Версия ${APP_VERSION.n} от ${APP_VERSION.date.split('-').reverse().join('.')}`;
+const versionsLink=(label, attrs='')=>`<a href="${VERSIONS_URL}" target="_blank" rel="noopener"${attrs}>${label}</a>`;
+const whatsNewContent=()=>`<ul>${WHATS_NEW.map(text=>`<li>${text}</li>`).join('')}</ul><p>${versionsLink('Все версии')}</p>`;
 // w, d, h — ширина по фронту, глубина, высота, м; kw — кВт; ph — фазы; cw/hw/dr — холодная, горячая вода, слив; hot — под зонт
 // mount: floor — напольное, wall — настенное, table — настольное, under — под мойкой, none — ручной инструмент
 const CAT = [
@@ -3602,8 +3615,8 @@ function save(){
 let fieldMsgs={};
 function fieldMsg(el,msg){ if(typeof elKey==='function'){ const k=elKey(el); if(k) fieldMsgs[k]=msg; } }
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.hidden=false; clearTimeout(toast.h); toast.h=setTimeout(()=>t.hidden=true,2400); }
-// история изменений: до 10 шагов назад и вперёд
-const HIST_MAX=10; let undoStack=[], redoStack=[], lastSnap=null, lastPush=0;
+// история изменений: до 50 шагов назад и вперёд
+const HIST_MAX=50; let undoStack=[], redoStack=[], lastSnap=null, lastPush=0;
 function snap(){ return JSON.stringify(S,(k,v)=>k==='cur'||k==='updatedAt'?undefined:v); }
 function touch(){ S.example=false; commit(); }
 function commit(){
@@ -6107,6 +6120,7 @@ function stepNorms(){
     <p style="margin:0;max-width:72ch;font-size:14.5px">Автоматическая расстановка начинается с тепловой линии: перебираются её положения у стен, затем вокруг неё выстраивается технологический поток — от двери загрузки вдоль стен — раковина для рук, хранение, мытьё, чистка и разделка, нарезка, термообработка одной линией под один зонт, сервировка — и заканчивается выдачей у двери в трапезную. Мойка посуды ставится после выдачи. Если дверь одна, поток идёт по кругу и возвращается к ней. Оборудование выстраивается в линию без разрывов: углы и промежутки заполняются столами-вставками — им не нужна своя рабочая зона, на них и под ними можно хранить. Под окнами ставятся только столы и низкое оборудование; высокое — не ближе 120 мм к краю проёма, до 80 мм — только если иначе всё не помещается. Аппараты со сливом — ванны, раковины, посудомоечная машина, пароконвектомат, котёл, сковорода — тянутся к выпуску канализации: слив считается вдоль стен, через дверной проём не проходит, выступ огибает; до трапа в полу — по прямой. Длиннее предела — замечание. Перебираются оба направления обхода, и выбирается вариант с меньшим числом нарушений и отступлений от потока.</p>
   </section>
   <section class="panel"><h3>Справочно: нормативные документы</h3><p class="hint" style="margin-bottom:10px">Обязательными для трапезной их приложение не считает. Пригодятся, если включён строгий режим или нужно обосновать решение.</p>${docs.map(d=>`<div class="norm"><b>${d[0]}</b><span class="status ${d[1].startsWith('действует')?'':'old'}">${d[1]}</span><p>${d[2]}</p></div>`).join('')}</section>
+  <section class="panel"><h3>Что нового</h3>${whatsNewContent()}</section>
   </div>${pager()}`;
 }
 bind[8]=()=>{};
@@ -7315,15 +7329,16 @@ const PJ_CSS=`
 .pj-undo{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--paper);border-radius:22px;padding:4px 6px 4px 16px;display:flex;align-items:center;gap:10px;font-size:14px;max-width:calc(100% - 32px)}
 .pj-undo button{min-height:40px;border:0;background:transparent;color:var(--paper);font:600 14px var(--f-body);text-decoration:underline;cursor:pointer;padding:0 10px}
 .pj-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:45;background:var(--sheet);border:1px solid var(--rule);border-radius:var(--r);box-shadow:0 10px 30px rgba(0,0,0,.2);display:flex;flex-direction:column;min-width:240px;padding:4px}
-.pj-menu button{border:0;background:transparent;text-align:left;padding:10px 14px;font:500 15px var(--f-body);color:var(--ink);border-radius:4px;cursor:pointer}
-.pj-menu button:hover,.pj-menu button:focus-visible{background:var(--paper);outline:none}
+.pj-menu button,.pj-menu a[role="menuitem"]{border:0;background:transparent;text-align:left;padding:10px 14px;font:500 15px var(--f-body);color:var(--ink);border-radius:4px;cursor:pointer}
+.pj-menu a[role="menuitem"]{text-decoration:none}
+.pj-menu button:hover,.pj-menu button:focus-visible,.pj-menu a[role="menuitem"]:hover,.pj-menu a[role="menuitem"]:focus-visible{background:var(--paper);outline:none}
 .pj-menu .mh{display:none}
 .proj-menu-wrap{position:relative}
 #proj-menu-btn{display:inline-flex;gap:6px;align-items:center}
 @media (max-width:600px){ #proj-menu-btn span{display:none} #proj-menu-btn{min-width:44px}
   .pj-menu{position:fixed;inset:0;border-radius:0;border:0;padding:12px 16px;gap:2px;min-width:0}
   .pj-menu .mh{display:flex;justify-content:space-between;align-items:center;font:600 18px var(--f-body);margin-bottom:8px}
-  .pj-menu button{font-size:17px;border-bottom:1px solid var(--grid);border-radius:0} }
+  .pj-menu button,.pj-menu a[role="menuitem"]{font-size:17px;border-bottom:1px solid var(--grid);border-radius:0} }
 .pj-ov{position:fixed;inset:0;z-index:65;background:rgba(20,28,32,.45);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;overflow:auto}
 .pj-dlg{background:var(--sheet);color:var(--ink);border:1px solid var(--rule);border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.25);width:min(560px,100%);padding:18px 20px;display:flex;flex-direction:column;gap:12px}
 .pj-dlg h3{margin:0;font:600 18px var(--f-body);letter-spacing:0;text-transform:none;color:var(--ink)}
@@ -7480,7 +7495,7 @@ function makeVariant(id){
   return createProject(src, `Открыт вариант ${v.letter}, создан отдельный проект`); }
 
 /* ---- файл проекта ---- */
-function projectFile(data){ return JSON.stringify({app:PJ_APP, format:PJ_FORMAT, savedAt:new Date().toISOString(), project:data}, null, 1); }
+function projectFile(data){ return JSON.stringify({app:PJ_APP, format:PJ_FORMAT, appVersion:APP_VERSION.n, savedAt:new Date().toISOString(), project:data}, null, 1); }
 function projectFileName(data){ const d=new Date(), p2=n=>String(n).padStart(2,'0'); return `${safeName(data.name)} — ${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}.json`; }
 function downloadProjectInBrowser(text, name){
   let url, link, started=false;
@@ -7701,7 +7716,12 @@ function parseProjectText(text){
   let o; try{ o=JSON.parse(text); }catch(e){ return {error:NOT_PROJECT}; }
   if(!o||typeof o!=='object') return {error:NOT_PROJECT};
   let raw=o, newer=false;
-  if(o.app===PJ_APP){ if(!Number.isInteger(o.format)||o.format<1) return {error:NOT_PROJECT}; newer=+o.format>PJ_FORMAT; raw=o.project; if(!raw||typeof raw!=='object') return {error:NOT_PROJECT}; }
+  if(o.app===PJ_APP){
+    if(!Number.isInteger(o.format)||o.format<1) return {error:NOT_PROJECT};
+    if(o.format>PJ_FORMAT) return {error:'Файл создан в более новой версии. Обновите приложение.'};
+    newer=Number.isFinite(o.appVersion)&&o.appVersion>APP_VERSION.n;
+    raw=o.project; if(!raw||typeof raw!=='object') return {error:NOT_PROJECT};
+  }
   else if(!(o.v===1||o.v===2)) return {error:NOT_PROJECT};
   if(raw.v===2 && !Array.isArray(raw.rooms) && !raw.room) return {error:NOT_PROJECT};
   if(raw.v===1 && !raw.room && !raw.people) return {error:NOT_PROJECT};
@@ -7711,7 +7731,7 @@ function parseProjectText(text){
   catch(e){
     return {error:'Файл проекта повреждён: неверная структура данных'};
   }
-  if(!m) return {error: newer?'Файл сохранён более новой версией приложения, и открыть его не получилось':NOT_PROJECT};
+  if(!m) return {error:NOT_PROJECT};
   try{
     // Проверяем исходные значения до ограничения размеров при миграции.
     if(raw.v===2&&Array.isArray(raw.rooms)) m.rooms=JSON.parse(JSON.stringify(raw.rooms));
@@ -7748,13 +7768,13 @@ function parseProjectText(text){
 }
 function importProjectText(text, fname){
   const r=parseProjectText(text);
-  if(r.error){ pjDialog(`<h3>Не получилось открыть</h3><p class="bad">${esc(r.error)}.</p>${fname?`<p class="note">Файл: ${esc(fname)}</p>`:''}<div class="btns"><button class="btn" type="button" id="pj-close">Понятно</button></div>`).querySelector('#pj-close').addEventListener('click',closePjDialog); return; }
+  if(r.error){ pjDialog(`<h3>Не получилось открыть</h3><p class="bad">${esc(r.error)}${r.error.endsWith('.')?'':'.'}</p>${fname?`<p class="note">Файл: ${esc(fname)}</p>`:''}<div class="btns"><button class="btn" type="button" id="pj-close">Понятно</button></div>`).querySelector('#pj-close').addEventListener('click',closePjDialog); return; }
   const d=r.data, has=d.pid?STORE.meta(d.pid):null, upd=d.updatedAt||r.savedAt;
   const importRaw=d.pid?STORE.raw(d.pid):null;
   const browserNewer = has && has.updatedAt && upd && new Date(has.updatedAt)>new Date(upd);
   const org=d.report&&d.report.meta&&d.report.meta.parish;
   const ov=pjDialog(`<h3>Загрузить проект</h3>
-    ${r.newer?`<p class="warn">Файл сохранён более новой версией приложения. Открою то, что понятно этой версии.</p>`:''}
+    ${r.newer?`<p class="warn">Файл создан в более новой версии приложения, часть данных может не показаться</p>`:''}
     <div class="card"><b>${esc(d.name||'Без названия')}</b>${org?`<div class="note">${esc(org)}</div>`:''}<div class="note">${esc([`${fmt0(d.people)} ${plural(d.people,'человек','человека','человек')}`, upd?`изменён ${fmtD(upd)}`:'', `${d.rooms?d.rooms.length:1} ${plural(d.rooms?d.rooms.length:1,'помещение','помещения','помещений')}`].filter(Boolean).join(' · '))}</div>${r.messages.length?`<div class="warn">В файле исправлено:${r.messages.slice(0,5).map(m=>`<div>${esc(m)}</div>`).join('')}${r.messages.length>5?`<div>и ещё ${r.messages.length-5}</div>`:''}</div>`:''}</div>
     ${has?`<p class="warn">${browserNewer?`В браузере есть более новая версия (изменена ${esc(fmtDT(has.updatedAt))}). «Заменить» вернёт проект к версии из файла.`:`Этот проект уже есть в браузере: «${esc(has.name)}», изменён ${esc(fmtDT(has.updatedAt))}.`}</p>
       <div class="btns"><button class="btn primary tap" type="button" id="pj-replace">Заменить</button><button class="btn tap" type="button" id="pj-copyopen">Открыть как копию</button><button class="btn tap" type="button" id="pj-cancel">Отмена</button></div>`
@@ -8010,7 +8030,8 @@ async function deleteWithUndo(id){
 function openProjMenu(){ const w=document.querySelector('.proj-menu-wrap'); if(!w||document.getElementById('proj-menu')) return;
   const m=document.createElement('div'); m.className='pj-menu'; m.id='proj-menu'; m.setAttribute('role','menu');
   m.innerHTML=`<div class="mh"><span>Проект</span><button type="button" class="btn tap" data-pm="close" aria-label="Закрыть меню">✕</button></div>
-    ${[['list','Мои проекты'],['new','Новый проект'],['upload','Загрузить проект'],['download','Скачать файл проекта'],['variant','Сделать вариант']].map(([k,t])=>`<button type="button" role="menuitem" data-pm="${k}">${t}</button>`).join('')}`;
+    ${[['list','Мои проекты'],['new','Новый проект'],['upload','Загрузить проект'],['download','Скачать файл проекта'],['variant','Сделать вариант']].map(([k,t])=>`<button type="button" role="menuitem" data-pm="${k}">${t}</button>`).join('')}
+    ${versionsLink(versionLabel(), ' role="menuitem"')}`;
   w.appendChild(m); document.getElementById('proj-menu-btn').setAttribute('aria-expanded','true');
   m.querySelectorAll('[data-pm]').forEach(b=>b.addEventListener('click',()=>{ const k=b.dataset.pm; closeProjMenu();
     if(k==='list') openProjects(); if(k==='new') startInterview(); if(k==='upload') pickProjectFile(); if(k==='download') downloadProject(); if(k==='variant') makeVariant(); }));
@@ -8023,10 +8044,39 @@ document.addEventListener('click',e=>{ const m=document.getElementById('proj-men
 
 // пока открыт список проектов, горячие клавиши проекта (отмена, шаги) не работают
 window.addEventListener('keydown',e=>{ if(document.getElementById('pj-screen') && (e.ctrlKey||e.metaKey||e.altKey) && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target||{}).tagName||'')) e.stopImmediatePropagation(); }, true);
+function showWhatsNewOnStartup(){
+  const key='trapeznaya:seen';
+  try{
+    const seen=localStorage.getItem(key);
+    const show=seen===null
+      ? STORE.list().length>0||(!STORE.hasIndex()&&localStorage.getItem(KEY)!==null)
+      : Number(seen)<APP_VERSION.n;
+    if(show){
+      const returnTarget=()=>document.querySelector('#pj-screen [data-pa="open"], #pj-screen [data-pa="new"]')||document.getElementById('proj-menu-btn');
+      if(document.activeElement===document.body) returnTarget().focus({preventScroll:true});
+      const ov=document.createElement('div'); ov.className='rep-ov'; ov.id='whats-new-ov';
+      ov.innerHTML=`<div class="rep-dlg" role="dialog" aria-modal="true" aria-labelledby="whats-new-h">
+        <h2 id="whats-new-h">Что нового</h2>
+        ${whatsNewContent()}
+        <div class="btns"><button class="btn primary" type="button" id="whats-new-close">Понятно</button></div>
+      </div>`;
+      rememberModalFocus(ov); document.body.appendChild(ov);
+      const close=()=>{ removeModal(ov); if(!ov.returnFocus.isConnected) returnTarget().focus({preventScroll:true}); };
+      const button=ov.querySelector('#whats-new-close');
+      button.addEventListener('click',close); button.focus();
+      ov.addEventListener('click',e=>{ if(e.target===ov) close(); });
+      ov.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+    }
+    if(seen===null||show) localStorage.setItem(key,String(APP_VERSION.n));
+  }catch(e){}
+}
+
 // при запуске — экран «Мои проекты»
 if(S.pid && S.updatedAt){ const u=new Date(S.updatedAt); if(!isNaN(u)) saveInfo.at=u; }
+document.getElementById('app-version').textContent=versionLabel();
 updSaveState();
 openProjects();
+showWhatsNewOnStartup();
 
 </script>
 <script>
