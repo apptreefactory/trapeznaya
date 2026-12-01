@@ -3646,26 +3646,38 @@ let saveQueue=Promise.resolve(), savePending=0, projectEpoch=0, transitionIntent
 let copyChanges=0, savedCopyChanges=0, copyChangedAt=null;
 function save(){
   if(!S||!S.pid) return Promise.resolve(true);
-  const state=S, epoch=projectEpoch, id=S.pid, data=JSON.parse(JSON.stringify(S)), snapshot=snap();
-  data.updatedAt=new Date().toISOString();
-  const summary={...projectSummary(),updatedAt:data.updatedAt}, changes=copyChanges;
-  if(copyChangedAt) summary.copyChangedAt=copyChangedAt;
+  const state=S, epoch=projectEpoch, id=S.pid;
+  const valid=()=>S===state&&projectEpoch===epoch&&S.pid===id;
+  function capture(){
+    const data=JSON.parse(JSON.stringify(S)), snapshot=snap();
+    data.updatedAt=new Date().toISOString();
+    const summary={...projectSummary(),updatedAt:data.updatedAt};
+    if(copyChangedAt) summary.copyChangedAt=copyChangedAt;
+    return {data,snapshot,summary,changes:copyChanges};
+  }
+  let attempt=capture();
   savePending++; saveInfo={...saveInfo,ok:false,err:'pending'}; if(typeof updSaveState==='function') updSaveState();
   const task=saveQueue.then(async()=>{
-    if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
-    const r=await STORE.save(id,data,summary,savedRaw,()=>S===state&&projectEpoch===epoch&&S.pid===id,changes-savedCopyChanges);
-    if(S!==state||projectEpoch!==epoch||S.pid!==id) return false;
-    if(r.written!==undefined) savedRaw=r.written;
-    if(r.ok) {
-      savedCopyChanges=changes;
-      if(copyChangedAt===summary.copyChangedAt) copyChangedAt=null;
-      S.updatedAt=data.updatedAt; STORE.setLast(id);
+    for(let retries=0;valid();retries++){
+      const {data,snapshot,summary,changes}=attempt;
+      const r=await STORE.save(id,data,summary,savedRaw,valid,changes-savedCopyChanges);
+      if(!valid()) return false;
+      if(r.written!==undefined) savedRaw=r.written;
+      if(r.ok) {
+        savedCopyChanges=changes;
+        if(copyChangedAt===summary.copyChangedAt) copyChangedAt=null;
+        S.updatedAt=data.updatedAt; STORE.setLast(id);
+      }
+      // Если пересчёт изменил проект, дописываем свежий снимок в той же очереди.
+      const current=snap()===snapshot, queued=savePending>1;
+      const retry=r.ok&&!current&&!queued&&retries<3;
+      const complete=r.ok&&current&&!queued;
+      saveInfo={ok:complete,at:r.ok?new Date():saveInfo.at,err:complete?null:r.ok?(queued||retry?'pending':'dirty'):r.error};
+      if(!retry) return r.ok&&current;
+      if(typeof updSaveState==='function') updSaveState();
+      attempt=capture();
     }
-    // Более свежие изменения или другая запланированная запись ещё не сохранены.
-    const current=snap()===snapshot;
-    const complete=r.ok&&current&&savePending===1;
-    saveInfo={ok:complete,at:r.ok?new Date():saveInfo.at,err:complete?null:r.ok?(current?'pending':'dirty'):r.error};
-    return r.ok&&current;
+    return false;
   }).catch(()=>{ if(S===state&&projectEpoch===epoch) saveInfo={...saveInfo,ok:false,err:'other'}; return false; }).finally(()=>{
     savePending--; if(typeof updSaveState==='function') updSaveState();
   });
@@ -3821,7 +3833,13 @@ document.addEventListener('keydown',e=>{ if(!e.altKey||e.ctrlKey||e.metaKey||(e.
   if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||t.isContentEditable)){ if(!IS_MAC) e.preventDefault(); return; }
   e.preventDefault(); const n=step+(e.key==='ArrowRight'?1:-1); if(n>=0&&n<STEP_NAMES.length) go(n); });
 document.getElementById('steps').addEventListener('click',e=>{ const b=e.target.closest('[data-step]'); if(b) go(+b.dataset.step); });
-function go(i){ closeNav(); layMenuOpen=false; fieldMsgs={}; heatRecOpen=false; heatRecErr=false; step=i; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; rpOpen=false; confirmArrange=false; confirmRoomDel=false; render(); if(navWide.matches) document.querySelector('#steps [aria-current="page"]')?.scrollIntoView({block:'nearest'}); window.scrollTo({top:0}); }
+function go(i){ closeNav(); layMenuOpen=false; fieldMsgs={}; heatRecOpen=false; heatRecErr=false; step=i; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; rpOpen=false; confirmArrange=false; confirmRoomDel=false;
+  const state=S, before=i>=4&&S.pid?snap():null;
+  if(before!==null) afterRender.push(()=>{
+    if(S===state&&saveInfo.ok&&!savePending&&snap()!==before) save();
+  });
+  render();
+  if(navWide.matches) document.querySelector('#steps [aria-current="page"]')?.scrollIntoView({block:'nearest'}); window.scrollTo({top:0}); }
 function render(){
   if(planMoreStep!==step) planMoreStep=null;
   recompute(); selSync(); stepIss(); nameInp.value=S.name;
@@ -7678,14 +7696,13 @@ window.addEventListener('storage',e=>{
 function resetUiState(){ planRebuilt=false; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; confirmRoomDel=false; rpOpen=false; confirmArrange=false; otherTabChange=false; }
 async function leaveProject(next, intent){
   const original=S, epoch=projectEpoch;
-  let ok=!S.pid || await save();
-  if(intent!==transitionIntent || S!==original || epoch!==projectEpoch) return;
-  // Пока lock был занят, пользователь мог продолжить редактирование.
-  while(!ok && saveInfo.err==='dirty'){
-    ok=await save();
-    if(intent!==transitionIntent || S!==original || epoch!==projectEpoch) return;
+  if(S.pid){
+    await save();
+    // Пока lock был занят, пользователь мог поставить ещё одну запись в очередь.
+    while(intent===transitionIntent&&S===original&&epoch===projectEpoch&&savePending) await saveQueue;
   }
-  if(ok){ return next(); }
+  if(intent!==transitionIntent || S!==original || epoch!==projectEpoch) return;
+  if(!S.pid || saveInfo.ok){ return next(); }
   const conflict=saveInfo.err==='conflict';
   const ov=pjDialog(`<h3>Проект не сохранён</h3><p class="bad">${conflict?'Проект изменён в другой вкладке. Перезапись заблокирована.':'Не удалось сохранить текущий проект в браузере.'} Данные и история изменений остаются открытыми.</p><p class="note">Уход без сохранения удалит текущие несохранённые правки из памяти.</p><div class="btns"><button class="btn primary" id="pj-leave-retry">Повторить сохранение</button><button class="btn" id="pj-leave-cancel">Остаться</button><button class="btn danger" id="pj-leave-discard">Уйти без сохранения</button></div>`);
   ov.querySelector('#pj-leave-cancel').onclick=()=>{ transitionIntent++; closePjDialog(); };
