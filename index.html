@@ -3405,6 +3405,7 @@ let planRebuilt=false;
 let selSet=new Set();   // выделенное оборудование на «Плане» (режим «Оборудование»); sel — главный, последний добавленный
 let heatRecOpen=false, heatRecOff=new Set(), heatRecErr=false;   // панель «Типовой набор изменит»: снятые галочки, предупреждение
 let planMode='equip', selRoom=null, addMode=null, editUid=null, formErr=false, draft=null;
+let planMoreStep=null;
 /* ---- вид плана у зрителя (не проект, хранится в браузере): масштаб полей, слои, режим правки на телефоне ---- */
 const VIEW_KEY='trapeznaya:view', ZSTEPS=[0.1,0.25,0.5,0.75,1,1.5,2,3,4];
 const VIEW=(()=>{ const d={zp:1, zo:1, layers:{dims:true, zones:false, pts:true, labels:true}, list:null}; let v=null;
@@ -3588,6 +3589,7 @@ document.addEventListener('keydown',e=>{ if(!e.altKey||e.ctrlKey||e.metaKey||(e.
 document.getElementById('steps').addEventListener('click',e=>{ const b=e.target.closest('[data-step]'); if(b) go(+b.dataset.step); });
 function go(i){ layMenuOpen=false; fieldMsgs={}; heatRecOpen=false; heatRecErr=false; step=i; sel=null; selRoom=null; addMode=null; editUid=null; draft=null; rpOpen=false; confirmArrange=false; confirmRoomDel=false; render(); const cur=document.querySelector('[aria-current="page"]'); cur&&cur.scrollIntoView({inline:'center',block:'nearest'}); updNavFade(); window.scrollTo({top:0}); }
 function render(){
+  if(planMoreStep!==step) planMoreStep=null;
   recompute(); selSync(); stepIss(); nameInp.value=S.name;
   main.innerHTML=[stepInput,stepRoom,stepPoints,stepExisting,stepSelect,stepPlan,stepEng,stepCost,stepNorms][step]();
   stepIssLine();
@@ -3605,7 +3607,7 @@ function stepIssLine(){ if(![0,2,5].includes(step)) return; const r=stepIss()[st
   lead.closest('.step-head').insertAdjacentHTML('afterend', `<details class="step-iss ${c.bad?'bad':'warn'}"><summary>${step===5?'В других помещениях':'На этом шаге'}: ${issWords(c)}</summary>${notesHtml(list)}</details>`); }
 // ошибка поля поставлена или снята — обновить ленту
 function navIssRefresh(){ if(P) renderNav(); if(typeof updSetUi==='function') updSetUi(); }
-function stepHead(title,leadHtml){ return `<div class="step-head"><h2>${title}</h2><p class="lead">${leadHtml}</p></div>`; }
+function stepHead(title,leadHtml){ return `<div class="step-head"><h2>${title}</h2><p class="lead">${leadHtml}</p><button type="button" class="linkish lead-more" aria-expanded="false" hidden>Подробнее</button></div>`; }
 function pager(){ return `<div class="pager">${step>0?`<button class="btn" type="button" data-go="${step-1}">← ${STEP_NAMES[step-1]}</button>`:'<span></span>'}${step<8?`<button class="btn primary" type="button" data-go="${step+1}">${STEP_NAMES[step+1]} →</button>`:''}</div>`; }
 main.addEventListener('click',e=>{ const g=e.target.closest('[data-go]'); if(g) go(+g.dataset.go); });
 function exampleBar(){ return S.example?`<div class="example">Заполнено примером. Замените данные своими — всё пересчитается сразу.</div>`:''; }
@@ -3953,7 +3955,7 @@ function stepRoom(){
   const hint = !addMode ? '' : `<div class="example" data-fs="plan" style="margin-bottom:10px">${addMode==='ob'?'Коснитесь места в помещении':`Коснитесь стены${many?' любого помещения':''}, на которой нужно ${OPA[addMode]}.`}${addMode==='door'&&many?' На общей стене двух помещений дверь сразу поведёт в соседнее.':''} <button class="btn small" type="button" id="add-cancel">Отмена</button></div>`;
   return `${stepHead('Помещения', `Нарисуйте помещения трапезной: стены, двери, окна и выступы. Нажмите на помещение — откроются его размеры, назначение и связи.`)}${exampleBar()}
   <section class="rooms-field" aria-label="План помещений">
-    <div class="plan-bar">${layersBarHtml('room')}<div class="plan-bar-actions"><span class="rt-g" role="group" aria-label="Добавить на стену">${['door','window','prot','ob'].map(k=>`<button class="btn" type="button" data-add="${k}" aria-pressed="${addMode===k}">+ ${OPN[k]}</button>`).join('')}</span><span class="rt-g rt-r">${many?`<button class="btn" type="button" id="room-arrange" aria-expanded="${confirmArrange}">Расставить по связям</button>`:''}<button class="btn primary" type="button" id="room-add" aria-haspopup="dialog">+ Помещение</button></span></div>${zoomCtl()}</div>${arrUi}${hint}
+    <div class="plan-bar">${layersBarHtml('room')}<div class="plan-bar-actions"><span class="rt-g" role="group" aria-label="Добавить на стену">${['door','window','prot','ob'].map(k=>`<button class="btn" type="button" data-add="${k}" aria-pressed="${addMode===k}">+ ${OPN[k]}</button>`).join('')}</span><span class="rt-g rt-r">${many?`<button class="btn" type="button" id="room-arrange" aria-expanded="${confirmArrange}">Расставить по связям</button>`:''}<button class="btn primary" type="button" id="room-add" aria-haspopup="dialog">+ Помещение</button></span></div>${zoomCtl()}${planMoreHtml()}</div>${arrUi}${hint}
     <div class="plan-box ${addMode?'adding':''} ${VZ('plan')>1.001?'zbig':''}" id="pbox" data-fs="plan" style="--pz:${VZ('plan')}">${roomsPlanSvg()}</div>
     ${touchHintHtml('room')}
     <p class="hint rooms-hint">Нажмите на помещение или на ⚙ у названия — откроются его настройки.${many?` Помещения перетаскивайте: стены прилипают друг к другу с зазором ${fmt0(WALL_GAP*1000)} мм под перегородку.`:''} Двери, окна и выступы двигайте вдоль стен.</p>
@@ -4479,7 +4481,7 @@ function isBare(){ return step===1||step===2; }
 function roomEditor(){
   const tools=`<div class="pt-pal" role="group" aria-label="Добавить точку подключения">${PT_PAL.map(([k,nm,sh])=>`<button class="btn pt-pb" type="button" data-add="pt:${k}" aria-pressed="${addMode==='pt:'+k}" title="${nm}" aria-label="Добавить точку: ${nm}"><i class="pt-dot" style="background:var(${PT[k].col})" aria-hidden="true">${PT[k].l}</i><span class="pt-pn" aria-hidden="true">${sh}</span></button>`).join('')}<button class="btn pt-hood" type="button" data-add="pt:hood" aria-pressed="${addMode==='pt:hood'}" title="Существующий вытяжной зонт" aria-label="Добавить существующий вытяжной зонт">+ Зонт</button></div>`;
   const hint = !addMode ? '' : `<div class="example" data-fs="plan" style="margin-bottom:10px">Коснитесь плана у стены, где находится «${PT[addMode.slice(3)].n.toLowerCase()}». Если точка в полу или на потолке — коснитесь внутри помещения. <button class="btn small" type="button" id="add-cancel">Отмена</button></div>`;
-  return `${step===2?`<div class="points-tools"><div class="plan-bar">${typeof layersBarHtml==='function'?layersBarHtml('points'):''}${zoomCtl()}</div><div class="pt-pal-row">${tools}</div></div>`:`<div class="plan-bar"><div class="plan-bar-actions">${tools}</div>${typeof layersBarHtml==='function'?layersBarHtml('points'):''}${zoomCtl()}</div>`}${hint}
+  return `${step===2?`<div class="points-tools"><div class="plan-bar">${typeof layersBarHtml==='function'?layersBarHtml('points'):''}${zoomCtl()}${planMoreHtml()}</div><div class="pt-pal-row">${tools}</div></div>`:`<div class="plan-bar"><div class="plan-bar-actions">${tools}</div>${typeof layersBarHtml==='function'?layersBarHtml('points'):''}${zoomCtl()}</div>`}${hint}
     <div class="plan-box ${addMode?'adding':''} ${VZ('plan')>1.001?'zbig':''}" id="pbox" data-fs="plan" style="--pz:${VZ('plan')}">${planSvg('points',[],{bare:isBare()})}</div>
     ${typeof touchHintHtml==='function'?touchHintHtml('points'):''}${roomPanel()}
     <div class="panel" style="margin-top:12px"><h3>Точки и привязки</h3>${S.points.length?pointRows():'<p class="hint">Точек пока нет. Выберите тип в списке, нажмите «+ Точка» и коснитесь плана у нужной стены.</p>'}</div>`;
@@ -4514,7 +4516,22 @@ function pointRow(p){
   return `<div class="chain-row" aria-current="${!!(selRoom&&selRoom.id===p.id)}"><button type="button" class="ttl" data-pick="pt:${p.id}"><i class="pt-dot" style="background:var(${d.col})">${d.l.slice(0,2)}</i>${d.n} <span class="muted" style="font-weight:400;font-size:12.5px">${p.spec?esc(p.spec):'настроить'}</span></button>
     <div class="chain-in ${cells.length===4?'four':cells.length===2?'two':''}">${cells.join('')}</div></div>`;
 }
-function fitPal(){ for(const p of document.querySelectorAll('.pt-pal')){ p.classList.remove('compact');
+function fitLead(){
+  const button=main.querySelector('.lead-more'); if(!button) return;
+  const lead=button.previousElementSibling;
+  lead.classList.add('lead-clamped');
+  button.hidden=!matchMedia('(max-width:640px)').matches||lead.scrollHeight<=lead.clientHeight;
+  const expanded=!button.hidden&&button.getAttribute('aria-expanded')==='true';
+  lead.classList.toggle('lead-clamped', !button.hidden&&!expanded);
+  button.setAttribute('aria-expanded',String(expanded));
+  button.textContent=expanded?'Свернуть':'Подробнее';
+}
+main.addEventListener('click',e=>{
+  const button=e.target.closest('.lead-more'); if(!button) return;
+  button.setAttribute('aria-expanded',String(button.getAttribute('aria-expanded')!=='true'));
+  fitLead();
+});
+function fitPal(){ fitLead(); for(const p of document.querySelectorAll('.pt-pal')){ p.classList.remove('compact');
     const tops=()=>new Set([...p.children].map(c=>Math.round(c.getBoundingClientRect().top))).size;
     if(p.offsetParent!==null && tops()>1) p.classList.add('compact'); } }
 let fitPalT=0; window.addEventListener('resize',()=>{ clearTimeout(fitPalT); fitPalT=setTimeout(fitPal,80); });
@@ -5482,7 +5499,7 @@ function stepPlan(){
   return head+`<div class="plan-bar">${typeof layersBarHtml==='function'?layersBarHtml('equip'):''}<div class="plan-bar-actions">
     <button class="btn primary" type="button" id="auto-lay">Расставить автоматически</button>
     ${hotGroups(S,CU,S.layout)>1||CU.some(u=>u.c.hot&&!S.layout[u.key])?'<button class="btn" type="button" id="gather">Собрать тепловое под один зонт</button>':''}
-  </div>${zoomCtl()}</div>
+  </div>${zoomCtl()}${planMoreHtml()}</div>
   <div class="plan-box ${VZ('plan')>1.001?'zbig':''}" id="pbox" data-fs="plan" style="--pz:${VZ('plan')}">${UNI?unifiedPlanSvg():planSvg('equip',iss)}</div>
   ${typeof touchHintHtml==='function'?touchHintHtml('equip'):''}
   ${UNI?`<p class="hint uni-hint">${isTouch()?(planEdit?'Ведите аппарат в другое помещение — он перейдёт туда.':'В режиме «✎ Править» аппарат можно перевести в другое помещение — ведите его туда.'):'Перетащите аппарат в другое помещение — он перейдёт туда. Нажмите на название помещения или дважды по пустому месту в нём — помещение крупно; «Вписать» — весь план.'}</p>`:''}
@@ -8174,6 +8191,24 @@ function nudgeSel(dx,dy){ if(typeof selKeys==='function' && selKeys().length>1){
   const u=sel&&curUnits().find(x=>x.key===sel), p=u&&S.layout[sel]; if(!p) return false; p.x=r3(p.x+dx); p.y=r3(p.y+dy); clampPos(u,p); p.x=r3(p.x); p.y=r3(p.y); S.layoutManual=true; touch(); render(); return true; }
 
 </script>
+<style>
+.plan-bar>.plan-more,.step-head>.lead-more{display:none}
+@media (max-width:640px){
+  .step-head>.lead-clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .step-head>.lead-more:not([hidden]){display:inline}
+  .plan-bar:has(>.plan-more){gap:6px}
+  .plan-bar:has(>.plan-more) :is(.plan-bar-actions,.rt-g,.zbar){display:contents}
+  .plan-bar:has(>.plan-more) :is(.plan-bar-actions,.zbar) .btn,.plan-bar>.plan-more{min-height:44px;padding-inline:8px}
+  .plan-bar>.plan-more,.plan-bar:has(>.plan-more)>.lay-menu>.lay-tgl{display:inline-flex}
+  .plan-bar:has(>.plan-more)>.lay-menu:not(.open)>.lay-pop{display:none}
+  .plan-bar:has(>.plan-more)>.lay-menu.open{flex-basis:100%}
+  .plan-bar:has(>.plan-more)>.lay-menu.open>.lay-pop{margin-top:6px}
+  .plan-bar:has(>.plan-more[aria-expanded="false"]) :is(.lay-menu,.zgrp,#gather,#room-arrange,[data-add="window"],[data-add="prot"],[data-add="ob"]):not([aria-pressed="true"]){display:none}
+  .pt-pal{flex-wrap:nowrap;overflow-x:auto}
+  .pt-pal>.btn{flex:none;min-width:44px;min-height:44px}
+  .pt-pal-row{margin-bottom:6px}
+}
+</style>
 <script>
 /* ======================================================================
    МАСШТАБ И РАБОТА С ПЛАНОМ — на компьютере и на телефоне
@@ -8261,6 +8296,9 @@ const pctOf=z=>Math.round(z*100);
 function setPz(box,z){ box.style.setProperty('--pz', z); box.classList.toggle('zbig', z>1.001); }
 
 /* ---- панель масштаба поля ---- */
+function planMoreHtml(){
+  return `<button class="btn plan-more" type="button" aria-expanded="${planMoreStep===step}">Ещё</button>`;
+}
 function planBarHtml(f){
   const z=VZ(f), fs=fsField===f;
   return `<span class="zbar" data-zbar="${f}" data-fs="${f}">
@@ -8513,6 +8551,12 @@ document.addEventListener('keydown',handleLayMenu,true);
 
 /* ---- кнопки: масштаб, «Вписать», слои, правка, весь экран, карточка, список ---- */
 main.addEventListener('click',e=>{
+  const more=e.target.closest('.plan-more');
+  if(more){
+    planMoreStep=planMoreStep===step?null:step;
+    more.setAttribute('aria-expanded',String(planMoreStep===step));
+    return;
+  }
   const t=e.target.closest('[data-z],[data-pedit],[data-mpick],[data-fs-open],[data-fs-close],[data-layer],[data-sheet],[data-plist]'); if(!t) return;
   if(t.hasAttribute('data-mpick')){ multiPick=!multiPick; render(); toast(multiPick?'Касание аппарата добавляет его к выделению или убирает':'Касание выбирает один аппарат'); return; }
   if(t.dataset.z){ const f=t.dataset.zf||'plan', a=t.dataset.z;
