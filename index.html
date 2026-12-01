@@ -230,6 +230,8 @@ textarea{font:12px/1.4 var(--f-mono);min-height:90px;resize:vertical}
 .notes li.bad{border-left-color:var(--bad);background:var(--bad-soft)}
 .notes li.ok{border-left-color:var(--ok);background:var(--ok-soft)}
 .notes li[data-key]{cursor:pointer}
+.issue-mark{display:inline-flex;width:1.25em;height:1.25em;border-radius:50%;align-items:center;justify-content:center;flex:none;margin-right:.45em;background:var(--issue-color);color:#fff;font-weight:700}
+.issue-level{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .panel .notes{margin:0}
 
 /* список оборудования */
@@ -576,7 +578,7 @@ html.set-lock,html.set-lock body{overflow:hidden}
   <div class="nav-panel" id="nav-panel">
     <div class="save-state" id="save-state" aria-live="polite"></div>
     <div id="steps"></div>
-    <div class="nav-tools"><button type="button" class="btn small" id="set-open" title="Настройки расчёта" aria-label="Настройки расчёта" aria-haspopup="dialog"><span class="set-ic" aria-hidden="true">⚙</span><span class="set-l">Настройки расчёта</span><span id="set-badge"></span></button></div>
+    <div class="nav-tools"><button type="button" class="btn small" id="set-open" title="Настройки расчёта" aria-label="Настройки расчёта" aria-haspopup="dialog"><span class="set-ic" aria-hidden="true">⚙</span><span class="set-l">Настройки расчёта</span><span id="set-badge"></span></button><button type="button" class="btn small" id="ready-open" aria-haspopup="dialog">Готовность <span id="ready-badge" class="sbadge bad" hidden></span></button></div>
   </div>
 </nav>
 <main class="wrap" id="main"></main>
@@ -3674,7 +3676,32 @@ function stepIss(){ if(P.iss) return P.iss;
 // ошибки полей на открытом шаге (значение не применено) — живые, из разметки
 function liveFieldErrs(){ return [...main.querySelectorAll('[aria-invalid="true"]')].filter(el=>el.id!=='kwmax').map(el=>{ const n=el.getAttribute('aria-describedby'), d=n&&document.getElementById(n); return {t:'bad', m:(d&&d.textContent)||'Поле заполнено неверно'}; }); }
 function stepCount(i){ const r=stepIss()[i]||{bad:0,warn:0,list:[]}; if(i!==step) return r; const lv=liveFieldErrs(); return lv.length?{bad:r.bad+lv.length, warn:r.warn, list:[...lv,...r.list]}:r; }
-function issWords(r){ const p=[]; if(r.bad) p.push(`${r.bad} ${plural(r.bad,'ошибка','ошибки','ошибок')}`); if(r.warn) p.push(`${r.warn} ${plural(r.warn,'замечание','замечания','замечаний')}`); return p.join(', '); }
+const LEVELS={
+  bad:{label:'Ошибка', mark:'!', color:'var(--bad)'},
+  warn:{label:'Проверьте', mark:'?', color:'var(--warn)'},
+  info:{label:'Совет', mark:'i', color:'var(--steel)'}
+};
+function errorWords(n){ return `${n} ${plural(n,'ошибка','ошибки','ошибок')}`; }
+function issWords(r){ const p=[]; if(r.bad) p.push(errorWords(r.bad)); if(r.warn) p.push(`${r.warn} проверьте`); return p.join(', '); }
+
+function readiness(){
+  const issues=stepIss(), out=[], seen=new Set(), many=S.rooms.length>1;
+  const add=n=>{ if(!seen.has(n.m)){ seen.add(n.m); out.push(n); } };
+  issues.forEach(({list},step)=>list.forEach(n=>{
+    const match=n.room&&issues.lay[n.room].find(i=>i.key&&i.t===n.t&&(many?`«${roomName(S,n.room)}»: `:'')+i.m===n.m);
+    add({...n, step, ...(match?{key:match.key}:{})});
+  }));
+  if(!(S.people>0)) add({t:'bad', m:'Не указано число людей за трапезой', step:0});
+  if(!(S.meals>0)) add({t:'bad', m:'Не указано число трапез в день', step:0});
+  if(!HEAT.some(h=>h.main&&S.heat[h.k]?.on) && !issues[0].list.some(n=>n.t==='bad'&&n.m.startsWith('На кухне нет основного теплового оборудования.')))
+    add({t:'bad', m:'Не включено основное тепловое оборудование', step:0});
+  for(const r of S.rooms) if(!roomGeom(S,r).openings.some(o=>o.type==='door'))
+    add({t:'bad', m:`Помещение «${r.name}»: нет двери`, step:1, room:r.id});
+  for(const {label} of netsUnknown(S)) add({t:'warn', m:`${label}: неизвестно, есть ли подключение`, step:2});
+  if(resEff(S).A==null) add({t:'info', m:'Мощность не указана: её можно узнать из договора электроснабжения', step:2});
+  return out;
+}
+function readinessCounts(list){ const counts={bad:0,warn:0,info:0}; for(const n of list) counts[n.t]++; return counts; }
 
 function roomUnits(id){ return P.units.filter(u=>P.roomOf[u.key]===id); }
 function curUnits(){ return roomUnits(S.room.id); }
@@ -3691,6 +3718,8 @@ function renderNav(){ navDirty=false; document.getElementById('steps').innerHTML
     if(i===step) document.getElementById('nav-cur').innerHTML=`<span class="nav-title">${label}</span>${badge}`;
     return `<button type="button" data-step="${i}" ${i===step?'aria-current="page"':''}${w?` title="${esc(tip)}" aria-label="${esc(`${i<8?(i+1)+'. ':''}${n}: ${w}`)}"`:''}><span>${label}</span>${badge}</button>`;
   }).join('');
+  const badge=document.getElementById('ready-badge'), bad=P?readinessCounts(readiness()).bad:0;
+  badge.textContent=bad||''; badge.hidden=!bad;
 }
 const navSteps=document.querySelector('nav.steps'), navWide=matchMedia('(min-width:1140px)');
 const navOpen=document.getElementById('nav-open'), navBack=document.getElementById('nav-back');
@@ -3775,7 +3804,11 @@ function meters(){
     <div class="meter"><div class="top"><span class="lbl">Закупка оборудования</span><span class="v">${fmt0(buy/1000)}<small> тыс. ₽</small></span></div><span class="state muted">${[...P.items,...insertItems()].filter(i=>i.src==='buy').reduce((s,i)=>s+i.qty,0)} ед. купить · ${P.items.filter(i=>i.src==='have').reduce((s,i)=>s+i.qty,0)} ед. имеется</span></div>
   </div>`;
 }
-function notesHtml(list){ return list.length?`<ul class="notes">${list.map(n=>`<li class="${n.t}" ${n.key?`data-key="${esc(n.key)}"`:''}>${esc(n.m)}${n.set!=null?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-set="${esc(n.set)}">Открыть в «Настройках расчёта»</button></div>`:''}${n.go!=null&&n.go!==step?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-go="${n.go}">Перейти к шагу «${STEP_NAMES[n.go]}»</button></div>`:''}</li>`).join('')}</ul>`:''; }
+function issueMark(level, css='issue-mark'){
+  const l=LEVELS[level];
+  return l?`<span class="${css}" style="--issue-color:${l.color}" aria-hidden="true">${l.mark}</span><span class="issue-level">${l.label}: </span>`:'';
+}
+function notesHtml(list){ return list.length?`<ul class="notes">${list.map(n=>`<li class="${n.t}" ${n.key?`data-key="${esc(n.key)}"`:''}>${issueMark(n.t)}${esc(n.m)}${n.set!=null?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-set="${esc(n.set)}">Открыть в «Настройках расчёта»</button></div>`:''}${n.go!=null&&n.go!==step?`<div class="btns" style="margin-top:6px"><button class="btn tap" type="button" data-go="${n.go}">Перейти к шагу «${STEP_NAMES[n.go]}»</button></div>`:''}</li>`).join('')}</ul>`:''; }
 
 /* ---------- связи между помещениями ---------- */
 const LINK_EXT={hall:'Трапезная', street:'Улица, загрузка'};
@@ -5630,7 +5663,7 @@ const KH='R — повернуть · Del — в резерв · Esc — сня�
 // подсказка с клавишами — только там, где есть мышь или тачпад
 function finePointer(){ try{ return matchMedia('(pointer: fine)').matches && !isTouch(); }catch(e){ return false; } }
 // список замечаний проверки плана одного помещения
-function planCheckList(iss){ return iss.filter(i=>i.t!=='info').length?notesHtml(iss):`<ul class="notes"><li class="ok">Наложений, перекрытых рабочих зон, дверей и узких проходов не найдено.</li>${iss.map(i=>`<li class="info">${esc(i.m)}</li>`).join('')}</ul>`; }
+function planCheckList(iss){ return iss.some(i=>i.t!=='info')?notesHtml(iss):notesHtml([{t:'ok',m:'Наложений, перекрытых рабочих зон, дверей и узких проходов не найдено.'}, ...iss]); }
 function stepPlan(){
   planMode='equip';   // режимы «Стены» и «Подключения» на этом шаге заменены ссылками на шаги 2 и 3
   const head=`${stepHead('План расстановки', `${planMode==='equip'?'Перетаскивайте оборудование пальцем или мышью. Толстая линия — фронт обслуживания, крупный пунктир вокруг теплового — вытяжной зонт, мелкий пунктир — настенное. Размеры — в миллиметрах. <button type="button" class="linkish" data-goto="1">Изменить стены →</button> · <button type="button" class="linkish" data-goto="2">Изменить подключения →</button>':planMode==='room'?'Стены: двери, окна, выступы. Оборудование показано бледно.':'Точки подключения. Оборудование показано бледно.'}`)}`;
@@ -6532,10 +6565,12 @@ REPORT.register({ id:'title', title:'Титульный лист', group:'Общ
       {t:'pagebreak'} ]; } });
 
 REPORT.register({ id:'summary', title:'Сводка замечаний', group:'Общее', order:200, audience:['full','electric','plumbing','vent','gas'],
-  build(ctx){ const all=ctx.issues(), G=(lv)=>all.filter(i=>lv.includes(i.level));
+  build(ctx){ const all=ctx.issues(), seen=new Set(all.map(i=>i.text));
+    for(const n of readiness()) if(!seen.has(n.m)){ seen.add(n.m); all.push({level:n.t, text:n.m}); }
     const out=[{t:'h1', text:'Информация по проекту'}, ...reportSummaryBlocks(ctx), ...(ctx.meta.note?[{t:'h3',text:'Примечание'},{t:'p',text:ctx.meta.note}]:[])];
     const sec=(title,list,empty)=>{ out.push({t:'h3', text:title}); out.push(list.length?{t:'notes', items:list}:{t:'p', text:empty, muted:true}); };
-    sec('Требует решения', G(['bad']), 'Нет.'); sec('Проверить', G(['warn']), 'Нет.'); sec('Справочно', G(['info','ok']), 'Нет.');
+    for(const [level,{label}] of Object.entries(LEVELS)) sec(label, all.filter(i=>i.level===level), 'Нет.');
+    const ok=all.filter(i=>i.level==='ok'); if(ok.length) sec('Справочно', ok, 'Нет.');
     const q=openQuestions(); out.push({t:'h3', text:'Открытые вопросы'}); out.push(q.length?{t:'notes', items:q.map(t=>({level:'info', text:t}))}:{t:'p', text:'Данных достаточно.', muted:true});
     return out; } });
 
@@ -6796,7 +6831,7 @@ function reportFileName(){ const d=new Date(), pad=n=>String(n).padStart(2,'0');
 
 /* ================= Рендер 1: предпросмотр в HTML (листы A4) ================= */
 const PAGE_MM={portrait:{w:210,h:297}, landscape:{w:297,h:210}}, PAGE_M={l:16, r:16, t:18, b:16};
-const LEVEL_MARK={bad:'!', warn:'?', info:'i', ok:'+'}, CHECK_MARK={ok:'+', bad:'!', man:'?'};
+const CHECK_MARK={ok:'+', bad:'!', man:'?'};
 function htmlFonts(svg){ return svg; }
 function blockHtml(b){
   const e=esc;
@@ -6805,7 +6840,7 @@ function blockHtml(b){
     case 'p': return `<p class="rp-p${b.muted?' muted':''}">${e(b.text)}</p>`;
     case 'kv': { const c=b.cols===2?2:1; return `<div class="rp-kv c${c}">${b.rows.map(r=>`<span class="k">${e(r[0])}</span><span class="v">${e(r[1])}</span>`).join('')}</div>`; }
     case 'table': return tableHtml(b, b.rows, true);
-    case 'notes': return `<ul class="rp-notes">${b.items.map(i=>`<li class="${i.level}"><span class="mk">${LEVEL_MARK[i.level]||'i'}</span><span>${e(i.text)}</span></li>`).join('')}</ul>`;
+    case 'notes': return `<ul class="rp-notes">${b.items.map(i=>`<li class="${i.level}">${issueMark(i.level,'mk')||'<span class="mk">+</span>'}<span>${e(i.text)}</span></li>`).join('')}</ul>`;
     case 'checklist': return `<ul class="rp-notes rp-check">${b.items.map(i=>`<li class="${i.state==='ok'?'ok':i.state==='bad'?'bad':'info'}"><span class="mk">${CHECK_MARK[i.state]}</span><span>${e(i.text)}</span></li>`).join('')}</ul>`;
     case 'sign': return `<div class="rp-sign">${b.rows.map(r=>`<div><span>${e(r)}</span><i></i><span class="d">подпись</span><i class="sh"></i><span class="d">дата</span></div>`).join('')}</div>`;
   }
@@ -6894,7 +6929,8 @@ const REPORT_CSS=`
 .rp-notes{list-style:none;margin:0 0 2.5mm;padding:0;display:flex;flex-direction:column;gap:1.2mm}
 .rp-notes li{display:grid;grid-template-columns:5mm minmax(0,1fr);gap:2mm;align-items:start}
 .rp-notes .mk{display:inline-flex;width:4.2mm;height:4.2mm;border-radius:50%;align-items:center;justify-content:center;font-weight:700;font-size:7.5pt;color:#fff;background:#2e5964}
-.rp-notes .bad .mk{background:#b2261d}.rp-notes .warn .mk{background:#a86a0c}.rp-notes .ok .mk{background:#2d7448}
+.rp-notes .mk{background:var(--issue-color,#2e5964)}
+.rp-check .bad .mk{background:#b2261d}.rp-notes .ok .mk{background:#2d7448}
 .rp-mono .rp-page{filter:grayscale(1)}
 .rp-mono .rp-notes .mk{background:#fff!important;color:#1a1a1a;border:.3mm solid #1a1a1a}
 .rp-sign div{display:grid;grid-template-columns:48mm minmax(0,1fr) 14mm 32mm 10mm;gap:2mm;align-items:end;margin:9mm 0 0}
@@ -6927,6 +6963,8 @@ async function buildReportPdf(options){
   const D=buildReportDoc(options), mono=D.mono;
   const C={ink:hex(mono?'#252525':'#172d38'), ink2:hex(mono?'#666666':'#5b6a73'), rule:hex(mono?'#dddddd':'#dce4e5'), head:mono?[235,235,235]:hex('#e7eeee'), foot:mono?[245,245,245]:hex('#f2f6f5'),
     lv:{bad:hex(mono?'#1a1a1a':'#b2261d'), warn:hex(mono?'#1a1a1a':'#a86a0c'), info:hex(mono?'#1a1a1a':'#2e5964'), ok:hex(mono?'#1a1a1a':'#2d7448')}};
+  const theme=getComputedStyle(document.documentElement);
+  const issueColors=Object.fromEntries(Object.entries(LEVELS).map(([level,{color}])=>[level,hex(theme.getPropertyValue(color.slice(4,-1)).trim())]));
   const {jsPDF}=window.jspdf, doc=new jsPDF({unit:'mm', format:'a4', orientation:'portrait', compress:true});
   PDF_FONTS.forEach(([url,fam,sty],i)=>{ const f=url.split('/').pop(); doc.addFileToVFS(f,fonts[i]); doc.addFont(f,fam,sty); });
   doc.setFont('IBMPlexSans','normal');
@@ -6971,9 +7009,9 @@ async function buildReportPdf(options){
     styles:{font:'IBMPlexSans', fontSize:9.3, cellPadding:{top:2,bottom:2,left:2,right:2}, textColor:C.ink, lineColor:C.rule, lineWidth:0.2, overflow:'linebreak', valign:'top'},
     headStyles:{fontStyle:'bold', fillColor:C.head, textColor:C.ink}, footStyles:{fontStyle:'bold', fillColor:C.foot, textColor:C.ink},
     alternateRowStyles:{fillColor:C.foot}, showHead:'everyPage', showFoot:'lastPage', theme:'grid', rowPageBreak:'avoid'}, extra);
-  const drawMarks=(items,markOf,levelOf)=>{ const d=dims(); for(const it of items){
+  const drawMarks=(items,markOf,levelOf,colors=C.lv)=>{ const d=dims(); for(const it of items){
     doc.setFont('IBMPlexSans','normal'); doc.setFontSize(9); const lines=doc.splitTextToSize(it.text, d.R-d.L-7), h=Math.max(4.6, lines.length*lh(9));
-    ensure(h+1.2); const col=C.lv[levelOf(it)]||C.lv.info, cx=d.L+2.1, cy=y+2.1;
+    ensure(h+1.2); const col=colors[levelOf(it)]||C.lv[levelOf(it)]||C.lv.info, cx=d.L+2.1, cy=y+2.1;
     if(mono){ doc.setDrawColor(...C.ink); doc.setLineWidth(0.3); doc.setFillColor(255,255,255); doc.circle(cx,cy,2.05,'FD'); doc.setTextColor(...C.ink); }
     else { doc.setFillColor(...col); doc.circle(cx,cy,2.05,'F'); doc.setTextColor(255,255,255); }
     doc.setFont('IBMPlexSans','bold'); doc.setFontSize(7.5); doc.text(markOf(it), cx, cy+0.05, {align:'center', baseline:'middle'});
@@ -7021,7 +7059,7 @@ async function buildReportPdf(options){
         if(cut){doc.autoTable(opts(body.slice(0,cut),undefined));y=doc.lastAutoTable.finalY+2;fresh=false;page(orient);doc.autoTable(opts(body.slice(cut),b.foot||undefined));}
         else doc.autoTable(opts(body,b.foot||undefined));
         y=doc.lastAutoTable.finalY+2; fresh=false; if(b.note) text(b.note,{size:8, color:C.ink2, gapAfter:2.5}); }
-      else if(b.t==='notes') drawMarks(b.items, it=>LEVEL_MARK[it.level]||'i', it=>it.level);
+      else if(b.t==='notes') drawMarks(b.items, it=>LEVELS[it.level]?.mark||'+', it=>it.level, mono?C.lv:issueColors);
       else if(b.t==='checklist') drawMarks(b.items, it=>CHECK_MARK[it.state], it=>it.state==='ok'?'ok':it.state==='bad'?'bad':'info');
       else if(b.t==='sign'){ for(const r of b.rows){ ensure(14); y+=8; const L=d.L; doc.setFont('IBMPlexSans','normal'); doc.setFontSize(9.5); doc.setTextColor(...C.ink); doc.text(r, L, y, {baseline:'bottom'});
           doc.setDrawColor(...C.ink); doc.setLineWidth(0.25); doc.line(L+52, y, L+112, y); doc.line(L+128, y, L+168, y);
@@ -7087,6 +7125,13 @@ const REPORT_UI_CSS=`
 .rep-preset .seg button{min-height:40px}
 .rep-count{font:500 14px var(--f-body);color:var(--ink-2)}
 .rep-warn{border-left:3px solid var(--bad);background:var(--bad-soft);padding:8px 11px;border-radius:var(--r);font-size:14px}
+.rep-warn.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.rep-warn p{margin:0 0 6px}
+#ready-badge[hidden]{display:none}
+#ready-ov h3{margin:0 0 6px}
+#ready-ov .notes{margin:0}
+#ready-ov .notes li{padding:0}
+#ready-ov .notes button{display:flex;align-items:flex-start;width:100%;min-height:44px;padding:8px 11px;border:0;border-radius:var(--r);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .rep-prog{font:500 14px var(--f-mono);color:var(--steel);min-height:20px}
 .rep-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .rep-btns .btn{min-height:44px}
@@ -7107,18 +7152,46 @@ function updRepDl(){ document.querySelectorAll('[data-rep-dl]').forEach(b=>{ b.d
 let repBusy=false, repPagesEst=0;
 function repEstimate(){ const host=document.createElement('div'); host.className='rep-measure'+(reportState().mono?' rp-mono':''); document.body.appendChild(host);
   try{ const D=buildReportDoc(); return paginateHtml(D, host).length; } finally{ host.remove(); } }
-function badCount(){ return allIssues().filter(i=>i.level==='bad').length; }
+function openReadiness(){
+  if(document.getElementById('ready-ov')) return;
+  const list=readiness(), {bad,warn,info}=readinessCounts(list);
+  const ov=document.createElement('div'); ov.className='rep-ov'; ov.id='ready-ov';
+  ov.innerHTML=`<div class="rep-dlg" role="dialog" aria-modal="true" aria-labelledby="ready-h">
+    <div class="rep-top"><h2 id="ready-h">Готовность к заданию</h2><button class="rep-x" type="button" id="ready-close" aria-label="Закрыть готовность">×</button></div>
+    <div>Ошибок: ${bad} · Проверьте: ${warn} · Советов: ${info}</div>
+    ${list.length?STEP_NAMES.map((name,i)=>{
+      const rows=list.map((n,j)=>n.step===i?`<li class="${n.t}"><button type="button" data-ready-index="${j}">${issueMark(n.t)}<span>${esc(n.m)}</span></button></li>`:'').join('');
+      return rows?`<section><h3>${name}</h3><ul class="notes">${rows}</ul></section>`:'';
+    }).join(''):'<div>Всё готово: замечаний нет</div>'}</div>`;
+  rememberModalFocus(ov); document.body.appendChild(ov);
+  const close=()=>removeModal(ov), button=ov.querySelector('#ready-close');
+  button.addEventListener('click',close); button.focus();
+  ov.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(); } });
+  ov.addEventListener('click',e=>{
+    if(e.target===ov){ close(); return; }
+    const row=e.target.closest('[data-ready-index]'); if(!row) return;
+    const {step,room,key}=list[row.dataset.readyIndex];
+    close(); if(room) S.cur=room;
+    go(step);
+    if(step===5 && key) focusNote(key);
+    else if(step===5 && room && planUnified()) zoomToRoom(room);
+  });
+}
+document.getElementById('ready-open').addEventListener('click',e=>{
+  e.currentTarget.focus(); closeNav(true); openReadiness();
+});
 function openReport(){
   const r=reportState(); closeReport();
   const ctx=reportCtx({mono:r.mono});
   const avail=REPORT.sections.filter(s=>!s.always && (()=>{ try{ return s.available(ctx); }catch(e){ return false; } })());
   const on=id=>sectionOn(id);
   const groups=REPORT.groups.map(g=>[g, avail.filter(s=>s.group===g)]).filter(x=>x[1].length);
-  const bad=badCount(), m=r.meta;
+  const {bad,warn}=readinessCounts(readiness()), m=r.meta;
   const ov=document.createElement('div'); ov.className='rep-ov'; ov.id='rep-ov';
   ov.innerHTML=`<div class="rep-dlg" role="dialog" aria-modal="true" aria-labelledby="rep-h">
     <div class="rep-top"><h2 id="rep-h">Задание на кухню трапезной</h2><button class="rep-x" type="button" id="rep-close" aria-label="Закрыть окно выгрузки">✕</button></div>
-    ${bad?`<div class="rep-warn">В проекте ${bad} ${plural(bad,'нерешённое замечание','нерешённых замечания','нерешённых замечаний')} — ${bad===1?'оно будет':'они будут'} в разделе «Сводка».</div>`:''}
+    ${bad||warn?`<div class="rep-warn ${bad?'bad':'warn'}" id="rep-warn"><p>${errorWords(bad)}, ${warn} проверьте</p>
+      <div class="rep-btns"><button class="btn tap" type="button" id="rep-fix">Исправить</button><button class="btn tap" type="button" id="rep-anyway">Выгрузить всё равно</button></div></div>`:''}
     <fieldset><legend>Титульный лист</legend><div class="fields">
       <label class="field"><span>Приход или монастырь</span><input type="text" data-meta="parish" value="${esc(m.parish)}" placeholder="Например, храм Покрова Пресвятой Богородицы"></label>
       <label class="field"><span>Адрес</span><input type="text" data-meta="address" value="${esc(m.address)}"></label>
@@ -7140,6 +7213,8 @@ function openReport(){
   ov.addEventListener('click',e=>{ if(e.target===ov) closeReport(); });
   ov.addEventListener('keydown',e=>{ if(e.key==='Escape') closeReport(); });
   document.getElementById('rep-close').addEventListener('click',closeReport);
+  ov.querySelector('#rep-fix')?.addEventListener('click',()=>{ closeReport(); openReadiness(); });
+  ov.querySelector('#rep-anyway')?.addEventListener('click',()=>{ ov.querySelector('#rep-warn').hidden=true; ov.querySelector('#rep-dl').focus(); });
   ov.querySelectorAll('[data-meta]').forEach(el=>el.addEventListener('input',()=>{ r.meta[el.dataset.meta]=el.value; touch(); }));
   segBind(dlg,(k,v)=>{ if(k!=='rep-preset') return; r.preset=v; r.sections=presetSections(v); ov.querySelectorAll('[data-sec]').forEach(cb=>cb.checked=!!r.sections[cb.dataset.sec]); document.getElementById('rep-custom').hidden=true; touch(); recount(); });
   ov.querySelectorAll('[data-sec]').forEach(cb=>cb.addEventListener('change',()=>{ if(r.preset!=='custom'){ r.sections=presetSections(r.preset); r.preset='custom'; }
@@ -7196,7 +7271,7 @@ function closePreview(){ removeModal(document.getElementById('rep-prev')); }
 (function(){ const g=document.querySelector('nav.steps .nav-tools'); if(!g) return;
   const b=document.createElement('button'); b.type='button'; b.className='btn small'; b.id='rep-open'; b.title='Задание на кухню в PDF'; b.setAttribute('aria-label','Задание на кухню в PDF');
   b.innerHTML='<svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true" style="flex:0 0 auto"><path d="M2 1h7l3 3v11H2z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8h5M4.5 10.5h5M4.5 13h3" stroke="currentColor" stroke-width="1.2"/></svg> <span>Задание PDF</span>';
-  g.appendChild(b); b.addEventListener('click',()=>{ closeNav(true); openReport(); }); })();
+  g.appendChild(b); b.addEventListener('click',()=>{ b.focus(); closeNav(true); openReport(); }); })();
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-open-report]'); if(b) openReport(); });
 
 </script>
