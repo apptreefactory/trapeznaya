@@ -1,0 +1,185 @@
+{
+ "app": "kuhnya-trapeznoy",
+ "format": 1,
+ "savedAt": "2026-12-01T15:09:54.683Z",
+ "project": {
+  "v": 2,
+  "example": false,
+  "name": "Эталон — проект по расспросу",
+  "pid": "pmx4u2g6v1kjmmj",
+  "createdAt": "2026-12-01T15:09:54.679Z",
+  "updatedAt": "2026-12-01T15:09:54.679Z",
+  "variantOf": null,
+  "brief": {
+   "place": "",
+   "now": "",
+   "issues": [],
+   "target": "",
+   "cooks": "",
+   "cooksN": null,
+   "usual": 45,
+   "peak": 100,
+   "calc": "peak",
+   "ages": [
+    "adult",
+    "teens"
+   ],
+   "days": "sunday",
+   "menu": [
+    "soup",
+    "fish",
+    "rice",
+    "blini"
+   ],
+   "fasting": "some",
+   "service": "self",
+   "supply": "week",
+   "remark": ""
+  },
+  "people": 100,
+  "meals": 2,
+  "heat": {
+   "combi": {
+    "on": true,
+    "v": "10",
+    "q": 1,
+    "fuel": "el"
+   },
+   "plate": {
+    "on": true,
+    "v": "4",
+    "q": 1,
+    "fuel": "el"
+   },
+   "kettle": {
+    "on": true,
+    "v": "60",
+    "q": 1,
+    "fuel": "el"
+   },
+   "pan": {
+    "on": false,
+    "v": "40",
+    "q": 1,
+    "fuel": "el"
+   },
+   "rice": {
+    "on": true,
+    "v": "10",
+    "q": 1,
+    "fuel": "el"
+   },
+   "boiler": {
+    "on": true,
+    "v": "30",
+    "q": 1,
+    "fuel": "el"
+   },
+   "crepe": {
+    "on": true,
+    "v": "2",
+    "q": 1,
+    "fuel": "el"
+   }
+  },
+  "coldOn": true,
+  "dishware": 4,
+  "feats": {
+   "fish": true,
+   "meat": false
+  },
+  "rooms": [
+   {
+    "id": "r1",
+    "name": "Кухня",
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "d": 6,
+    "roles": [
+     "store",
+     "prep",
+     "hot",
+     "serve",
+     "wash"
+    ],
+    "openings": [],
+    "points": []
+   }
+  ],
+  "cur": "r1",
+  "unitRoom": {},
+  "links": [],
+  "res": {
+   "kw": 35,
+   "ph": 3,
+   "max": null,
+   "phMax": 3,
+   "fit": false
+  },
+  "gas": {
+   "on": false,
+   "src": "main"
+  },
+  "report": {
+   "meta": {
+    "parish": "",
+    "address": "",
+    "author": "",
+    "contact": "",
+    "note": "",
+    "revision": "",
+    "date": ""
+   },
+   "preset": "full",
+   "sections": {},
+   "mono": false
+  },
+  "existing": [],
+  "manual": null,
+  "edits": {
+   "qtySemantics": "total-v1",
+   "delta": {},
+   "off": {},
+   "pref": {},
+   "skipHave": {}
+  },
+  "prices": {},
+  "hoodPrice": 38000,
+  "montage": 10,
+  "norms": {
+   "work": 0.9,
+   "passage": 1.2,
+   "hoodV": 0.3,
+   "hoodOver": 0.15,
+   "waterTotal": 12,
+   "waterHot": 4,
+   "kArea": 0.35,
+   "cos": 0.95,
+   "gasHose": 2,
+   "align": true,
+   "strict": false,
+   "elPanelDepth": 0.8,
+   "elPanelWidth": 0.6,
+   "elPanelLowH": 0.95,
+   "elWaterDist": 1,
+   "sewerMax": 5,
+   "snap": 0.05,
+   "vat": 22
+  },
+  "layout": {},
+  "inserts": [],
+  "layoutManual": false,
+  "layoutSig": "",
+  "planDims": "all",
+  "utilities": "existing",
+  "nets": {
+   "water": "have",
+   "sewer": "have",
+   "vent": "unk",
+   "el": "have",
+   "gas": "none"
+  },
+  "layoutRoom": {}
+ }
+}
