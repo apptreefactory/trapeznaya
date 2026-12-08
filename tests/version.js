@@ -2,15 +2,15 @@
   const results = [];
   const el = selector => document.querySelector(selector);
   const seenKey = 'trapeznaya:seen';
-  const expectedLabel = 'Версия 7 от 01.12.2026';
+  const expectedLabel = 'Версия 8 от 08.12.2026';
   const expectedUrl = 'https://apptreefactory.github.io/trapeznaya/versions/';
   const expectedChanges = [
-    'Шаги — в панели слева, на телефоне — в меню',
-    'Новый проект начинается с расспроса',
-    'Кнопка «Готовность» показывает, чего не хватает для задания',
-    'Правки подбора собраны в одном месте',
-    'Имеющееся оборудование добавляется из каталога, видно, что под замену',
-    '«Инженерия» показывает каждому специалисту своё'
+    'Защита от повреждённых и опасных файлов проекта',
+    'Повреждённый проект можно скачать как есть',
+    'Зонты в углу кухни считаются по каждой стене',
+    'Добавленный вручную холодильник идёт сверх подобранного',
+    'Точнее работа с планом на телефоне и с клавиатуры',
+    'Приложение легче и не обращается в интернет'
   ];
 
   function assert(condition, message) {
@@ -41,7 +41,7 @@
     el('#proj-menu-btn').click();
     checkLink(el('#proj-menu a[role="menuitem"]'), expectedLabel);
     closeProjMenu();
-    assert(JSON.parse(projectFile(exampleData())).appVersion === 7, 'Неверная версия в файле');
+    assert(JSON.parse(projectFile(exampleData())).appVersion === 8, 'Неверная версия в файле');
     go(8);
     const help = el('#main .stack > section:last-child');
     assert(help?.querySelector('h3').textContent === 'Что нового', 'Нет последнего блока в справке');
