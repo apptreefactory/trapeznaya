@@ -176,6 +176,7 @@
         const input = el('#proj-name');
         input.value = name;
         input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new Event('change', {bubbles: true}));
         const edited = canonical(S);
         await saveQueue;
         assert(attempted && el('#save-state').textContent === 'Не сохранено', 'Ошибка записи не показана');
@@ -202,6 +203,7 @@
         const input = el('#proj-name');
         input.value = 'Правка ' + i;
         input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new Event('change', {bubbles: true}));
         assert(S.name === input.value, 'Правка не применена');
         states.push(snapshot());
       }
