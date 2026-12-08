@@ -1348,14 +1348,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 </script>
 <script>
 /* ===================== ДАННЫЕ И РАСЧЁТЫ ===================== */
-const APP_VERSION={n:8, date:'2026-12-08'};
+const APP_VERSION={n:9, date:'2026-12-08'};
 const WHATS_NEW=[
-  'Защита от повреждённых и опасных файлов проекта',
-  'Повреждённый проект можно скачать как есть',
-  'Зонты в углу кухни считаются по каждой стене',
-  'Добавленный вручную холодильник идёт сверх подобранного',
-  'Точнее работа с планом на телефоне и с клавиатуры',
-  'Приложение легче и не обращается в интернет'
+  'Перенос из резерва пальцем больше не прокручивает страницу',
+  'Зонт над аппаратом в 0,4 м от стены считается у этой стены'
 ];
 const VERSIONS_URL='https://apptreefactory.github.io/trapeznaya/versions/';
 const versionLabel=()=>`Версия ${APP_VERSION.n} от ${APP_VERSION.date.split('-').reverse().join('.')}`;
@@ -3450,7 +3446,7 @@ function hoods(s, units, L=s.layout){
     let x1=b.x-o, y1=b.y-o, x2=b.x+b.w+o, y2=b.y+b.h+o;
     const niche=s.openings?.find(o=>{ const n=nicheRect(s,o); return n&&b.x>=n.x-0.004&&b.y>=n.y-0.004&&b.x+b.w<=n.x+n.w+0.004&&b.y+b.h<=n.y+n.h+0.004; });
     if(niche){ const n=nicheRect(s,niche); x1=Math.max(n.x,x1); y1=Math.max(n.y,y1); x2=Math.min(n.x+n.w,x2); y2=Math.min(n.y+n.h,y2); return {x:x1,y:y1,w:x2-x1,h:y2-y1,axis:wallById(s.room,niche.side).axis}; }
-    let axis=null, nearest=0.4, contact=0;
+    let axis=null, nearest=Infinity, contact=0;
     for(const w of roomWalls(s.room)){
       if(!w.axis) continue;
       const sp=spanOnWall(s.room,w,b), dist=backDist(s.room,w,b);
@@ -6077,7 +6073,9 @@ bind[5]=()=>{
   const ga=document.getElementById('gather'); ga&&ga.addEventListener('click',gatherHot);
   bindZoom();
   main.querySelectorAll('[data-put]').forEach(b=>{ b.addEventListener('click',e=>{ if(b.__dragged){ b.__dragged=false; e.preventDefault(); return; } const u=P.units.find(x=>x.key===b.dataset.put); if(P.roomOf[u.key]&&S.rooms.some(r=>r.id===P.roomOf[u.key])) S.cur=P.roomOf[u.key]; placeFromReserve(u,{x:Math.max(0,+(S.room.w/2-u.c.w/2).toFixed(2)), y:Math.max(0,+(S.room.d/2-u.c.d/2).toFixed(2)), rot:0}); });
-    b.addEventListener('pointerdown',e=>startChipDrag(e,b)); });
+    b.addEventListener('pointerdown',e=>startChipDrag(e,b));
+    // Chrome решает, можно ли отменить прокрутку, ещё на касании: слушатель нужен на самой фишке заранее
+    b.addEventListener('touchmove',e=>{ if(dragOn) e.preventDefault(); },{passive:false}); });
   main.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>planAct(b.dataset.act)));
   main.querySelectorAll('[data-note-del]').forEach(b=>b.addEventListener('click',()=>{ setUnitNote({key:b.dataset.noteDel,c:{}},''); touch(true); render(); }));
   main.querySelectorAll('.notes li[data-key]').forEach(li=>li.addEventListener('click',()=>focusNote(li.dataset.key)));
